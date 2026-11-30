@@ -3,7 +3,7 @@ from datetime import datetime, date, timedelta
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, desc, func
 from app.database import get_db
 from app.models import (
@@ -29,7 +29,7 @@ def get_quotations(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    query = db.query(Quotation)
+    query = db.query(Quotation).options(joinedload(Quotation.customer), joinedload(Quotation.items))
     if customer_id:
         query = query.filter(Quotation.customer_id == customer_id)
     if status and status != "All":
@@ -278,7 +278,11 @@ def get_invoices(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    query = db.query(Invoice)
+    query = db.query(Invoice).options(
+        joinedload(Invoice.customer),
+        joinedload(Invoice.application),
+        joinedload(Invoice.items)
+    )
     if search:
         search_filter = f"%{search}%"
         query = query.join(Customer).filter(
@@ -512,7 +516,10 @@ def get_payments(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    query = db.query(Payment)
+    query = db.query(Payment).options(
+        joinedload(Payment.customer),
+        joinedload(Payment.invoice)
+    )
     if invoice_id:
         query = query.filter(Payment.invoice_id == invoice_id)
     if customer_id:

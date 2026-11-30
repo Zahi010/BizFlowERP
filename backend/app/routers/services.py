@@ -1,8 +1,8 @@
 from datetime import datetime, date
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
-from sqlalchemy import or_, desc
+from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import or_, desc, func
 from app.database import get_db
 from app.models import (
     ServiceCategory, ServiceApplication, ApplicationStatusHistory,
@@ -68,7 +68,11 @@ def get_applications(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    query = db.query(ServiceApplication)
+    query = db.query(ServiceApplication).options(
+        joinedload(ServiceApplication.customer),
+        joinedload(ServiceApplication.category),
+        joinedload(ServiceApplication.assigned_to)
+    )
 
     if search:
         search_pattern = f"%{search}%"
@@ -95,6 +99,13 @@ def get_applications(
     elif status_filter and status_filter != "all" and status_filter != "All":
         query = query.filter(ServiceApplication.status == status_filter)
 
+    # Bulk query document counts in 1 single query instead of N lazy queries
+    doc_counts = dict(
+        db.query(Document.application_id, func.count(Document.id))
+        .filter(Document.application_id != None)
+        .group_by(Document.application_id).all()
+    )
+
     applications = query.order_by(desc(ServiceApplication.created_at)).all()
     results = []
     for a in applications:
@@ -118,7 +129,7 @@ def get_applications(
             "government_fees": a.government_fees,
             "professional_fees": a.professional_fees,
             "notes": a.notes,
-            "documents_count": len(a.documents),
+            "documents_count": doc_counts.get(a.id, 0),
             "created_at": a.created_at.isoformat()
         })
     return results

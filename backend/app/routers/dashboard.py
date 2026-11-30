@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, date
 from typing import Optional
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, desc
 from app.database import get_db
 from app.models import (
@@ -42,17 +42,15 @@ def get_dashboard_stats(
     # 2. Total Active Leads (status not Converted or Lost)
     active_leads = db.query(Lead).filter(Lead.status.notin_(["Converted", "Lost"])).count()
 
-    # 3. Active Service Applications (not Completed or Cancelled or Rejected)
-    active_applications = db.query(ServiceApplication).filter(
-        ServiceApplication.status.notin_(["Completed", "Cancelled", "Rejected"])
-    ).count()
+    # 3. Service Applications Status Breakdown (derives active & completed counts in one single query)
+    app_status_counts = db.query(
+        ServiceApplication.status, func.count(ServiceApplication.id)
+    ).group_by(ServiceApplication.status).all()
+    status_distribution = [{"name": s, "count": c} for s, c in app_status_counts]
+    completed_applications = sum(c for s, c in app_status_counts if s == "Completed")
+    active_applications = sum(c for s, c in app_status_counts if s not in ["Completed", "Cancelled", "Rejected"])
 
-    # 4. Completed Applications
-    completed_applications = db.query(ServiceApplication).filter(
-        ServiceApplication.status == "Completed"
-    ).count()
-
-    # 5. Pending Payments (sum of balance_due on Invoices)
+    # 4. Pending Payments (sum of balance_due on Invoices)
     pending_payments_val = db.query(func.coalesce(func.sum(Invoice.balance_due), 0.0)).filter(
         Invoice.status.in_(["Unpaid", "Partially Paid", "Overdue"])
     ).scalar()
@@ -84,26 +82,23 @@ def get_dashboard_stats(
         if total_expenses_val == 0.0:
             total_expenses_val = db.query(func.coalesce(func.sum(Expense.amount), 0.0)).scalar()
 
-    # 8. Service Applications Status Breakdown
-    app_status_counts = db.query(
-        ServiceApplication.status, func.count(ServiceApplication.id)
-    ).group_by(ServiceApplication.status).all()
-    status_distribution = [{"name": s, "count": c} for s, c in app_status_counts]
-
     # 9. Revenue Overview Chart Data (period-adaptive)
     revenue_chart = []
     if period == "This Month":
-        # 4 weekly buckets for the current month
+        # Bulk query month payments & expenses in 2 queries instead of 8 queries
+        month_payments = db.query(Payment.payment_date, Payment.amount).filter(
+            Payment.payment_date >= start_date, Payment.payment_date < end_date
+        ).all()
+        month_expenses = db.query(Expense.expense_date, Expense.amount).filter(
+            Expense.expense_date >= start_date, Expense.expense_date < end_date
+        ).all()
+
         for week_idx in range(4):
             w_start = start_date + timedelta(days=week_idx * 7)
             w_end = min(end_date, w_start + timedelta(days=7))
             w_label = f"Wk {week_idx + 1} ({w_start.strftime('%d %b')})"
-            rev = db.query(func.coalesce(func.sum(Payment.amount), 0.0)).filter(
-                Payment.payment_date >= w_start, Payment.payment_date < w_end
-            ).scalar()
-            exp = db.query(func.coalesce(func.sum(Expense.amount), 0.0)).filter(
-                Expense.expense_date >= w_start, Expense.expense_date < w_end
-            ).scalar()
+            rev = sum(p.amount for p in month_payments if p.payment_date and w_start <= p.payment_date < w_end)
+            exp = sum(e.amount for e in month_expenses if e.expense_date and w_start <= e.expense_date < w_end)
             revenue_chart.append({
                 "month": w_label,
                 "revenue": round(rev, 2),
@@ -112,6 +107,8 @@ def get_dashboard_stats(
             })
     else:
         num_months = 3 if period == "Last Quarter" else 6
+        # Compute month windows
+        month_windows = []
         for i in range(num_months - 1, -1, -1):
             month_date = today.replace(day=1) - timedelta(days=i * 30)
             month_label = month_date.strftime("%b %Y")
@@ -120,14 +117,20 @@ def get_dashboard_stats(
                 m_end = date(month_date.year + 1, 1, 1)
             else:
                 m_end = date(month_date.year, month_date.month + 1, 1)
+            month_windows.append((month_label, m_start, m_end))
 
-            rev = db.query(func.coalesce(func.sum(Payment.amount), 0.0)).filter(
-                Payment.payment_date >= m_start, Payment.payment_date < m_end
-            ).scalar()
-            exp = db.query(func.coalesce(func.sum(Expense.amount), 0.0)).filter(
-                Expense.expense_date >= m_start, Expense.expense_date < m_end
-            ).scalar()
+        earliest_start = month_windows[0][1] if month_windows else start_date
+        # Bulk query payments & expenses in 2 queries instead of 2 * num_months queries
+        chart_payments = db.query(Payment.payment_date, Payment.amount).filter(
+            Payment.payment_date >= earliest_start
+        ).all()
+        chart_expenses = db.query(Expense.expense_date, Expense.amount).filter(
+            Expense.expense_date >= earliest_start
+        ).all()
 
+        for month_label, m_start, m_end in month_windows:
+            rev = sum(p.amount for p in chart_payments if p.payment_date and m_start <= p.payment_date < m_end)
+            exp = sum(e.amount for e in chart_expenses if e.expense_date and m_start <= e.expense_date < m_end)
             revenue_chart.append({
                 "month": month_label,
                 "revenue": round(rev, 2),
@@ -150,7 +153,10 @@ def get_dashboard_stats(
     ]
 
     # 11. Recent Transactions (Payments)
-    recent_payments = db.query(Payment).order_by(desc(Payment.payment_date), desc(Payment.id)).limit(5).all()
+    recent_payments = db.query(Payment).options(
+        joinedload(Payment.invoice),
+        joinedload(Payment.customer)
+    ).order_by(desc(Payment.payment_date), desc(Payment.id)).limit(5).all()
     recent_payments_data = [
         {
             "id": p.id,
@@ -164,7 +170,9 @@ def get_dashboard_stats(
     ]
 
     # 12. Pending Tasks
-    pending_tasks = db.query(Task).filter(Task.status.in_(["Pending", "In Progress"])).order_by(Task.due_date.asc()).limit(5).all()
+    pending_tasks = db.query(Task).options(
+        joinedload(Task.assigned_to)
+    ).filter(Task.status.in_(["Pending", "In Progress"])).order_by(Task.due_date.asc()).limit(5).all()
     pending_tasks_data = [
         {
             "id": t.id,
@@ -177,7 +185,9 @@ def get_dashboard_stats(
     ]
 
     # 13. Upcoming Deadlines (Applications due within next 14 days)
-    upcoming_apps = db.query(ServiceApplication).filter(
+    upcoming_apps = db.query(ServiceApplication).options(
+        joinedload(ServiceApplication.customer)
+    ).filter(
         ServiceApplication.status.notin_(["Completed", "Cancelled", "Rejected"]),
         ServiceApplication.expected_completion_date != None
     ).order_by(ServiceApplication.expected_completion_date.asc()).limit(5).all()
@@ -195,7 +205,11 @@ def get_dashboard_stats(
     ]
 
     # 14. Upcoming Follow-ups
-    upcoming_followups = db.query(FollowUp).filter(
+    upcoming_followups = db.query(FollowUp).options(
+        joinedload(FollowUp.customer),
+        joinedload(FollowUp.lead),
+        joinedload(FollowUp.assigned_to)
+    ).filter(
         FollowUp.is_completed == False
     ).order_by(FollowUp.scheduled_date.asc()).limit(5).all()
     

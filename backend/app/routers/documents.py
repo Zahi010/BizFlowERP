@@ -5,7 +5,7 @@ from datetime import datetime, date, timedelta
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, status
 from fastapi.responses import FileResponse
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, desc
 from app.database import get_db
 from app.models import Document, Customer, ServiceApplication, User, Notification
@@ -28,7 +28,10 @@ def get_documents(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    query = db.query(Document)
+    query = db.query(Document).options(
+        joinedload(Document.customer),
+        joinedload(Document.application)
+    )
 
     if search:
         search_filter = f"%{search}%"

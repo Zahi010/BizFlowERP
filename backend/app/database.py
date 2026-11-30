@@ -12,20 +12,16 @@ Base = declarative_base()
 
 def get_engine():
     try:
-        # Determine if running in a serverless environment (Vercel) or connecting via a Supabase transaction pooler (port 6543)
-        is_serverless = bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME")) or (":6543" in DATABASE_URL)
-        
+        # Optimize connection settings for Supabase Transaction Pooler (port 6543)
+        # Using a small QueuePool with pool_pre_ping prevents TLS re-negotiation latency on every request
+        # while staying well within Supabase's transaction pooler concurrency limits.
         engine_kwargs = {
             "echo": False,
+            "pool_pre_ping": True,
+            "pool_size": 5,
+            "max_overflow": 10,
+            "pool_recycle": 300,
         }
-        
-        if is_serverless:
-            # Serverless functions should use NullPool to prevent connection leaks across invocations
-            engine_kwargs["poolclass"] = NullPool
-        else:
-            engine_kwargs["pool_pre_ping"] = True
-            engine_kwargs["pool_size"] = 10
-            engine_kwargs["max_overflow"] = 20
 
         # Try primary DATABASE_URL (PostgreSQL / Supabase)
         engine = create_engine(DATABASE_URL, **engine_kwargs)

@@ -1,8 +1,8 @@
 from datetime import datetime, date
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.orm import Session
-from sqlalchemy import or_, desc
+from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import or_, desc, func
 from app.database import get_db
 from app.models import Customer, Lead, FollowUp, Employee, ServiceApplication, Invoice, Payment, Document, Quotation, User, Notification
 from app.schemas import (
@@ -23,7 +23,7 @@ def get_leads(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    query = db.query(Lead)
+    query = db.query(Lead).options(joinedload(Lead.assigned_to))
     if search:
         search_filter = f"%{search}%"
         query = query.filter(
@@ -190,6 +190,16 @@ def get_customers(
     if status and status != "All":
         query = query.filter(Customer.status == status)
 
+    # Bulk query application and invoice counts in 2 single queries instead of 2 * N lazy queries
+    app_counts = dict(
+        db.query(ServiceApplication.customer_id, func.count(ServiceApplication.id))
+        .group_by(ServiceApplication.customer_id).all()
+    )
+    inv_counts = dict(
+        db.query(Invoice.customer_id, func.count(Invoice.id))
+        .group_by(Invoice.customer_id).all()
+    )
+
     customers = query.order_by(desc(Customer.created_at)).all()
     results = []
     for c in customers:
@@ -210,8 +220,8 @@ def get_customers(
             "gstin": c.gstin,
             "status": c.status,
             "notes": c.notes,
-            "applications_count": len(c.applications),
-            "invoices_count": len(c.invoices),
+            "applications_count": app_counts.get(c.id, 0),
+            "invoices_count": inv_counts.get(c.id, 0),
             "created_at": c.created_at.isoformat()
         })
     return results
@@ -363,7 +373,11 @@ def get_followups(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    query = db.query(FollowUp)
+    query = db.query(FollowUp).options(
+        joinedload(FollowUp.customer),
+        joinedload(FollowUp.lead),
+        joinedload(FollowUp.assigned_to)
+    )
     if is_completed is not None:
         query = query.filter(FollowUp.is_completed == is_completed)
     
