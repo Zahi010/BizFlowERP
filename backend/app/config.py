@@ -3,6 +3,14 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Load environment variables from .env if present
+try:
+    from dotenv import load_dotenv
+    load_dotenv(BASE_DIR.parent / ".env")
+    load_dotenv(BASE_DIR / ".env")
+except Exception:
+    pass
+
 # Database configuration: defaults to local PostgreSQL, with fallback to SQLite if needed
 raw_db_url = os.getenv(
     "DATABASE_URL",
