@@ -1,0 +1,202 @@
+import os
+import shutil
+from pathlib import Path
+from datetime import datetime, date, timedelta
+from typing import Optional, List
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, status
+from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session
+from sqlalchemy import or_, desc
+from app.database import get_db
+from app.models import Document, Customer, ServiceApplication, User, Notification
+from app.config import DOCUMENTS_DIR
+from app.auth import get_current_user
+
+router = APIRouter(prefix="/api/documents", tags=["Document Management"])
+
+ALLOWED_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".doc", ".docx", ".xls", ".xlsx"}
+MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024  # 15 MB
+
+@router.get("")
+def get_documents(
+    search: Optional[str] = None,
+    category: Optional[str] = None,
+    verification_status: Optional[str] = None,
+    customer_id: Optional[int] = None,
+    application_id: Optional[int] = None,
+    expiring_soon_only: Optional[bool] = False,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    query = db.query(Document)
+
+    if search:
+        search_filter = f"%{search}%"
+        query = query.filter(
+            or_(
+                Document.title.ilike(search_filter),
+                Document.document_code.ilike(search_filter),
+                Document.file_name.ilike(search_filter)
+            )
+        )
+    if category and category != "All":
+        query = query.filter(Document.category == category)
+    if verification_status and verification_status != "All":
+        query = query.filter(Document.verification_status == verification_status)
+    if customer_id:
+        query = query.filter(Document.customer_id == customer_id)
+    if application_id:
+        query = query.filter(Document.application_id == application_id)
+    
+    today = date.today()
+    if expiring_soon_only:
+        thirty_days_later = today + timedelta(days=30)
+        query = query.filter(Document.expiry_date != None, Document.expiry_date <= thirty_days_later)
+
+    documents = query.order_by(desc(Document.created_at)).all()
+    results = []
+    for d in documents:
+        is_expiring = False
+        if d.expiry_date:
+            days_left = (d.expiry_date - today).days
+            if days_left <= 30:
+                is_expiring = True
+
+        results.append({
+            "id": d.id,
+            "document_code": d.document_code,
+            "title": d.title,
+            "category": d.category,
+            "file_name": d.file_name,
+            "file_size": d.file_size,
+            "mime_type": d.mime_type,
+            "customer_id": d.customer_id,
+            "customer_name": d.customer.company_name if d.customer else "-",
+            "application_id": d.application_id,
+            "application_number": d.application.application_number if d.application else "-",
+            "verification_status": d.verification_status,
+            "expiry_date": d.expiry_date.isoformat() if d.expiry_date else None,
+            "is_expiring_soon": is_expiring,
+            "notes": d.notes,
+            "created_at": d.created_at.isoformat()
+        })
+    return results
+
+@router.post("/upload")
+async def upload_document(
+    title: str = Form(...),
+    category: str = Form(...),
+    customer_id: Optional[int] = Form(None),
+    application_id: Optional[int] = Form(None),
+    verification_status: str = Form("Uploaded"),
+    expiry_date: Optional[str] = Form(None),
+    notes: Optional[str] = Form(None),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    # Validate file extension
+    ext = Path(file.filename).suffix.lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file format '{ext}'. Allowed formats: {', '.join(ALLOWED_EXTENSIONS)}"
+        )
+
+    # Read and check size
+    contents = await file.read()
+    if len(contents) > MAX_FILE_SIZE_BYTES:
+        raise HTTPException(status_code=400, detail="File size exceeds limit of 15MB")
+
+    count = db.query(Document).count() + 1
+    doc_code = f"DOC-{count:04d}"
+    clean_filename = f"{doc_code}_{Path(file.filename).name}"
+    save_path = DOCUMENTS_DIR / clean_filename
+
+    with open(save_path, "wb") as f:
+        f.write(contents)
+
+    parsed_expiry = None
+    if expiry_date:
+        try:
+            parsed_expiry = datetime.strptime(expiry_date, "%Y-%m-%d").date()
+        except Exception:
+            pass
+
+    doc = Document(
+        document_code=doc_code,
+        title=title,
+        category=category,
+        file_path=str(save_path),
+        file_name=file.filename,
+        file_size=len(contents),
+        mime_type=file.content_type,
+        customer_id=customer_id,
+        application_id=application_id,
+        uploaded_by_id=current_user.id,
+        verification_status=verification_status,
+        expiry_date=parsed_expiry,
+        notes=notes
+    )
+    db.add(doc)
+    db.commit()
+    db.refresh(doc)
+
+    return {
+        "message": "Document uploaded successfully",
+        "document": {
+            "id": doc.id,
+            "document_code": doc.document_code,
+            "title": doc.title,
+            "file_name": doc.file_name
+        }
+    }
+
+@router.get("/{doc_id}/download")
+def download_document(doc_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    doc = db.query(Document).filter(Document.id == doc_id).first()
+    if not doc or not os.path.exists(doc.file_path):
+        raise HTTPException(status_code=404, detail="Document file not found on server")
+    
+    return FileResponse(
+        path=doc.file_path,
+        filename=doc.file_name,
+        media_type=doc.mime_type or "application/octet-stream"
+    )
+
+@router.put("/{doc_id}/verification")
+def update_verification_status(
+    doc_id: int,
+    status: str = Form(...),
+    notes: Optional[str] = Form(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    doc = db.query(Document).filter(Document.id == doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    
+    doc.verification_status = status
+    if notes:
+        doc.notes = notes
+    doc.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(doc)
+    return {"message": "Document verification status updated", "status": doc.verification_status}
+
+@router.delete("/{doc_id}")
+def delete_document(doc_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    doc = db.query(Document).filter(Document.id == doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    
+    # Try deleting physical file
+    if doc.file_path and os.path.exists(doc.file_path):
+        try:
+            os.remove(doc.file_path)
+        except Exception:
+            pass
+
+    db.delete(doc)
+    db.commit()
+    return {"message": "Document deleted successfully"}

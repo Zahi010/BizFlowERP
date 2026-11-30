@@ -1,0 +1,892 @@
+import os
+from datetime import datetime, date, timedelta
+from typing import Optional, List
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session
+from sqlalchemy import or_, desc, func
+from app.database import get_db
+from app.models import (
+    Quotation, QuotationItem, Invoice, InvoiceItem, Payment, Expense,
+    Customer, ServiceApplication, ServiceCategory, CompanySetting, User
+)
+from app.schemas import (
+    QuotationCreate, QuotationResponse,
+    InvoiceCreate, InvoiceResponse,
+    PaymentCreate, PaymentResponse,
+    ExpenseCreate, ExpenseResponse
+)
+from app.services.pdf_service import generate_invoice_pdf, generate_quotation_pdf
+from app.auth import get_current_user, require_roles
+
+router = APIRouter(prefix="/api/finance", tags=["Finance"])
+
+# ----------------- QUOTATIONS -----------------
+@router.get("/quotations")
+def get_quotations(
+    customer_id: Optional[int] = None,
+    status: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    query = db.query(Quotation)
+    if customer_id:
+        query = query.filter(Quotation.customer_id == customer_id)
+    if status and status != "All":
+        query = query.filter(Quotation.status == status)
+    
+    quotations = query.order_by(desc(Quotation.created_at)).all()
+    results = []
+    for q in quotations:
+        results.append({
+            "id": q.id,
+            "quotation_number": q.quotation_number,
+            "customer_id": q.customer_id,
+            "customer_name": q.customer.company_name if q.customer else "-",
+            "quotation_date": q.quotation_date.isoformat() if q.quotation_date else None,
+            "valid_until": q.valid_until.isoformat() if q.valid_until else None,
+            "subtotal": q.subtotal,
+            "discount_amount": q.discount_amount,
+            "gst_rate": q.gst_rate,
+            "gst_amount": q.gst_amount,
+            "grand_total": q.grand_total,
+            "status": q.status,
+            "notes": q.notes,
+            "items_count": len(q.items),
+            "pdf_available": bool(q.pdf_path and os.path.exists(q.pdf_path)),
+            "created_at": q.created_at.isoformat()
+        })
+    return results
+
+@router.get("/quotations/{quotation_id}")
+def get_quotation_detail(quotation_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    q = db.query(Quotation).filter(Quotation.id == quotation_id).first()
+    if not q:
+        raise HTTPException(status_code=404, detail="Quotation not found")
+    
+    items = [
+        {
+            "id": item.id,
+            "description": item.description,
+            "quantity": item.quantity,
+            "unit_price": item.unit_price,
+            "discount": item.discount,
+            "amount": item.amount
+        } for item in q.items
+    ]
+
+    return {
+        "id": q.id,
+        "quotation_number": q.quotation_number,
+        "customer": {
+            "id": q.customer.id,
+            "company_name": q.customer.company_name,
+            "contact_person": q.customer.contact_person,
+            "email": q.customer.email,
+            "phone": q.customer.phone,
+            "address": q.customer.address
+        } if q.customer else None,
+        "quotation_date": q.quotation_date.isoformat() if q.quotation_date else None,
+        "valid_until": q.valid_until.isoformat() if q.valid_until else None,
+        "subtotal": q.subtotal,
+        "discount_amount": q.discount_amount,
+        "gst_rate": q.gst_rate,
+        "gst_amount": q.gst_amount,
+        "grand_total": q.grand_total,
+        "status": q.status,
+        "notes": q.notes,
+        "terms_and_conditions": q.terms_and_conditions,
+        "items": items,
+        "created_at": q.created_at.isoformat()
+    }
+
+@router.post("/quotations")
+def create_quotation(q_in: QuotationCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    year = date.today().year
+    count = db.query(Quotation).count() + 1
+    q_num = f"QT-{year}-{count:04d}"
+
+    # Calculate item amounts and subtotal
+    subtotal = 0.0
+    items_to_create = []
+    for item in q_in.items:
+        line_amount = (item.quantity * item.unit_price) - item.discount
+        if line_amount < 0:
+            line_amount = 0
+        subtotal += line_amount
+        items_to_create.append(
+            QuotationItem(
+                description=item.description,
+                service_category_id=item.service_category_id,
+                quantity=item.quantity,
+                unit_price=item.unit_price,
+                discount=item.discount,
+                amount=line_amount
+            )
+        )
+
+    taxable = max(0.0, subtotal - q_in.discount_amount)
+    gst_amount = taxable * (q_in.gst_rate / 100.0)
+    grand_total = taxable + gst_amount
+
+    quotation = Quotation(
+        quotation_number=q_num,
+        customer_id=q_in.customer_id,
+        lead_id=q_in.lead_id,
+        quotation_date=q_in.quotation_date or date.today(),
+        valid_until=q_in.valid_until,
+        subtotal=round(subtotal, 2),
+        discount_amount=round(q_in.discount_amount, 2),
+        gst_rate=q_in.gst_rate,
+        gst_amount=round(gst_amount, 2),
+        grand_total=round(grand_total, 2),
+        status=q_in.status,
+        notes=q_in.notes,
+        terms_and_conditions=q_in.terms_and_conditions,
+        items=items_to_create
+    )
+    db.add(quotation)
+    db.commit()
+    db.refresh(quotation)
+
+    # Generate PDF
+    try:
+        company_setting = db.query(CompanySetting).first()
+        pdf_path = generate_quotation_pdf(quotation, company_setting)
+        quotation.pdf_path = pdf_path
+        db.commit()
+    except Exception as e:
+        print(f"Error generating quotation PDF: {e}")
+
+    return {
+        "id": quotation.id,
+        "quotation_number": quotation.quotation_number,
+        "customer_id": quotation.customer_id,
+        "subtotal": quotation.subtotal,
+        "gst_amount": quotation.gst_amount,
+        "grand_total": quotation.grand_total,
+        "status": quotation.status,
+        "pdf_url": f"/api/finance/quotations/{quotation.id}/pdf"
+    }
+
+@router.get("/quotations/{quotation_id}/pdf")
+def download_quotation_pdf(quotation_id: int, db: Session = Depends(get_db)):
+    q = db.query(Quotation).filter(Quotation.id == quotation_id).first()
+    if not q:
+        raise HTTPException(status_code=404, detail="Quotation not found")
+    
+    if not q.pdf_path or not os.path.exists(q.pdf_path):
+        company_setting = db.query(CompanySetting).first()
+        q.pdf_path = generate_quotation_pdf(q, company_setting)
+        db.commit()
+
+    return FileResponse(
+        path=q.pdf_path,
+        filename=f"Quotation_{q.quotation_number}.pdf",
+        media_type="application/pdf"
+    )
+
+@router.post("/quotations/{quotation_id}/convert-to-invoice")
+def convert_quotation_to_invoice(
+    quotation_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    q = db.query(Quotation).filter(Quotation.id == quotation_id).first()
+    if not q:
+        raise HTTPException(status_code=404, detail="Quotation not found")
+
+    year = date.today().year
+    count = db.query(Invoice).count() + 1
+    inv_num = f"INV-{year}-{count:04d}"
+
+    invoice_items = []
+    for item in q.items:
+        invoice_items.append(
+            InvoiceItem(
+                description=item.description,
+                quantity=item.quantity,
+                unit_price=item.unit_price,
+                discount=item.discount,
+                amount=item.amount
+            )
+        )
+
+    invoice = Invoice(
+        invoice_number=inv_num,
+        customer_id=q.customer_id,
+        quotation_id=q.id,
+        invoice_date=date.today(),
+        due_date=date.today() + timedelta(days=15),
+        subtotal=q.subtotal,
+        discount_amount=q.discount_amount,
+        gst_rate=q.gst_rate,
+        gst_amount=q.gst_amount,
+        grand_total=q.grand_total,
+        paid_amount=0.0,
+        balance_due=q.grand_total,
+        status="Unpaid",
+        notes=q.notes or f"Generated automatically from Quotation {q.quotation_number}",
+        payment_terms=q.terms_and_conditions or "Payment due within 15 calendar days.",
+        items=invoice_items
+    )
+    db.add(invoice)
+    q.status = "Accepted"
+    db.commit()
+    db.refresh(invoice)
+
+    try:
+        company_setting = db.query(CompanySetting).first()
+        pdf_path = generate_invoice_pdf(invoice, company_setting)
+        invoice.pdf_path = pdf_path
+        db.commit()
+    except Exception as e:
+        print(f"Error generating invoice PDF from quotation: {e}")
+
+    return {
+        "id": invoice.id,
+        "invoice_number": invoice.invoice_number,
+        "customer_name": invoice.customer.company_name if invoice.customer else "-",
+        "grand_total": invoice.grand_total,
+        "balance_due": invoice.balance_due,
+        "status": invoice.status,
+        "pdf_url": f"/api/finance/invoices/{invoice.id}/pdf",
+        "message": f"Quotation {q.quotation_number} successfully converted to Invoice {invoice.invoice_number}"
+    }
+
+@router.delete("/quotations/{quotation_id}")
+def delete_quotation(
+    quotation_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Accountant"]))
+):
+    q = db.query(Quotation).filter(Quotation.id == quotation_id).first()
+    if not q:
+        raise HTTPException(status_code=404, detail="Quotation not found")
+    # Detach linked invoice references if any
+    db.query(Invoice).filter(Invoice.quotation_id == quotation_id).update({"quotation_id": None})
+    db.delete(q)
+    db.commit()
+    return {"message": "Quotation deleted successfully"}
+
+# ----------------- INVOICES -----------------
+@router.get("/invoices")
+def get_invoices(
+    search: Optional[str] = None,
+    customer_id: Optional[int] = None,
+    status: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    query = db.query(Invoice)
+    if search:
+        search_filter = f"%{search}%"
+        query = query.join(Customer).filter(
+            or_(
+                Invoice.invoice_number.ilike(search_filter),
+                Customer.company_name.ilike(search_filter),
+                Customer.contact_person.ilike(search_filter)
+            )
+        )
+    if customer_id:
+        query = query.filter(Invoice.customer_id == customer_id)
+    if status and status != "All":
+        query = query.filter(Invoice.status == status)
+
+    invoices = query.order_by(desc(Invoice.invoice_date), desc(Invoice.id)).all()
+    results = []
+    for inv in invoices:
+        results.append({
+            "id": inv.id,
+            "invoice_number": inv.invoice_number,
+            "customer_id": inv.customer_id,
+            "customer_name": inv.customer.company_name if inv.customer else "-",
+            "application_number": inv.application.application_number if inv.application else "-",
+            "invoice_date": inv.invoice_date.isoformat() if inv.invoice_date else None,
+            "due_date": inv.due_date.isoformat() if inv.due_date else None,
+            "subtotal": inv.subtotal,
+            "discount_amount": inv.discount_amount,
+            "gst_rate": inv.gst_rate,
+            "gst_amount": inv.gst_amount,
+            "grand_total": inv.grand_total,
+            "paid_amount": inv.paid_amount,
+            "balance_due": inv.balance_due,
+            "status": inv.status,
+            "items_count": len(inv.items),
+            "pdf_available": bool(inv.pdf_path and os.path.exists(inv.pdf_path)),
+            "created_at": inv.created_at.isoformat()
+        })
+    return results
+
+@router.get("/invoices/{invoice_id}")
+def get_invoice_detail(invoice_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    inv = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+
+    items = [
+        {
+            "id": item.id,
+            "description": item.description,
+            "quantity": item.quantity,
+            "unit_price": item.unit_price,
+            "discount": item.discount,
+            "amount": item.amount
+        } for item in inv.items
+    ]
+
+    payments = [
+        {
+            "id": p.id,
+            "payment_number": p.payment_number,
+            "amount": p.amount,
+            "payment_date": p.payment_date.isoformat() if p.payment_date else None,
+            "payment_method": p.payment_method,
+            "transaction_reference": p.transaction_reference
+        } for p in inv.payments
+    ]
+
+    return {
+        "id": inv.id,
+        "invoice_number": inv.invoice_number,
+        "customer": {
+            "id": inv.customer.id,
+            "company_name": inv.customer.company_name,
+            "contact_person": inv.customer.contact_person,
+            "email": inv.customer.email,
+            "phone": inv.customer.phone,
+            "address": inv.customer.address,
+            "city": inv.customer.city,
+            "state": inv.customer.state,
+            "pincode": inv.customer.pincode,
+            "gstin": inv.customer.gstin,
+            "pan": inv.customer.pan_number
+        } if inv.customer else None,
+        "application_number": inv.application.application_number if inv.application else None,
+        "service_name": inv.application.service_name if inv.application else None,
+        "invoice_date": inv.invoice_date.isoformat() if inv.invoice_date else None,
+        "due_date": inv.due_date.isoformat() if inv.due_date else None,
+        "subtotal": inv.subtotal,
+        "discount_amount": inv.discount_amount,
+        "gst_rate": inv.gst_rate,
+        "cgst_amount": inv.cgst_amount,
+        "sgst_amount": inv.sgst_amount,
+        "igst_amount": inv.igst_amount,
+        "gst_amount": inv.gst_amount,
+        "grand_total": inv.grand_total,
+        "paid_amount": inv.paid_amount,
+        "balance_due": inv.balance_due,
+        "status": inv.status,
+        "notes": inv.notes,
+        "payment_terms": inv.payment_terms,
+        "items": items,
+        "payments": payments,
+        "created_at": inv.created_at.isoformat()
+    }
+
+@router.post("/invoices")
+def create_invoice(inv_in: InvoiceCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    year = date.today().year
+    count = db.query(Invoice).count() + 1
+    inv_num = f"INV-{year}-{count:04d}"
+
+    customer = db.query(Customer).filter(Customer.id == inv_in.customer_id).first()
+    if not customer:
+        raise HTTPException(status_code=404, detail="Customer not found")
+
+    subtotal = 0.0
+    items_to_create = []
+    for item in inv_in.items:
+        line_amount = (item.quantity * item.unit_price) - item.discount
+        if line_amount < 0:
+            line_amount = 0
+        subtotal += line_amount
+        items_to_create.append(
+            InvoiceItem(
+                description=item.description,
+                quantity=item.quantity,
+                unit_price=item.unit_price,
+                discount=item.discount,
+                amount=line_amount
+            )
+        )
+
+    taxable = max(0.0, subtotal - inv_in.discount_amount)
+    gst_amount = taxable * (inv_in.gst_rate / 100.0)
+    grand_total = taxable + gst_amount
+
+    # State check for CGST/SGST vs IGST
+    is_interstate = customer.state and "maharashtra" not in customer.state.lower()
+    if is_interstate:
+        igst = gst_amount
+        cgst = 0.0
+        sgst = 0.0
+    else:
+        igst = 0.0
+        cgst = gst_amount / 2
+        sgst = gst_amount / 2
+
+    inv = Invoice(
+        invoice_number=inv_num,
+        customer_id=inv_in.customer_id,
+        application_id=inv_in.application_id,
+        quotation_id=inv_in.quotation_id,
+        invoice_date=inv_in.invoice_date or date.today(),
+        due_date=inv_in.due_date,
+        subtotal=round(subtotal, 2),
+        discount_amount=round(inv_in.discount_amount, 2),
+        gst_rate=inv_in.gst_rate,
+        cgst_amount=round(cgst, 2),
+        sgst_amount=round(sgst, 2),
+        igst_amount=round(igst, 2),
+        gst_amount=round(gst_amount, 2),
+        grand_total=round(grand_total, 2),
+        paid_amount=0.0,
+        balance_due=round(grand_total, 2),
+        status=inv_in.status or "Unpaid",
+        notes=inv_in.notes,
+        payment_terms=inv_in.payment_terms,
+        items=items_to_create
+    )
+    db.add(inv)
+    db.commit()
+    db.refresh(inv)
+
+    # Generate PDF
+    try:
+        company_setting = db.query(CompanySetting).first()
+        pdf_path = generate_invoice_pdf(inv, company_setting)
+        inv.pdf_path = pdf_path
+        db.commit()
+    except Exception as e:
+        print(f"Error generating invoice PDF: {e}")
+
+    return {
+        "id": inv.id,
+        "invoice_number": inv.invoice_number,
+        "customer_id": inv.customer_id,
+        "subtotal": inv.subtotal,
+        "gst_amount": inv.gst_amount,
+        "grand_total": inv.grand_total,
+        "paid_amount": inv.paid_amount,
+        "balance_due": inv.balance_due,
+        "status": inv.status,
+        "pdf_url": f"/api/finance/invoices/{inv.id}/pdf"
+    }
+
+@router.get("/invoices/{invoice_id}/pdf")
+def download_invoice_pdf(invoice_id: int, db: Session = Depends(get_db)):
+    inv = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    
+    if not inv.pdf_path or not os.path.exists(inv.pdf_path):
+        company_setting = db.query(CompanySetting).first()
+        inv.pdf_path = generate_invoice_pdf(inv, company_setting)
+        db.commit()
+
+    return FileResponse(
+        path=inv.pdf_path,
+        filename=f"Invoice_{inv.invoice_number}.pdf",
+        media_type="application/pdf"
+    )
+
+@router.delete("/invoices/{invoice_id}")
+def delete_invoice(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["Super Admin", "Administrator"]))
+):
+    inv = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    db.delete(inv)
+    db.commit()
+    return {"message": "Invoice deleted successfully"}
+
+# ----------------- PAYMENTS -----------------
+@router.get("/payments")
+def get_payments(
+    invoice_id: Optional[int] = None,
+    customer_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    query = db.query(Payment)
+    if invoice_id:
+        query = query.filter(Payment.invoice_id == invoice_id)
+    if customer_id:
+        query = query.filter(Payment.customer_id == customer_id)
+    
+    payments = query.order_by(desc(Payment.payment_date), desc(Payment.id)).all()
+    results = []
+    for p in payments:
+        results.append({
+            "id": p.id,
+            "payment_number": p.payment_number,
+            "invoice_id": p.invoice_id,
+            "invoice_number": p.invoice.invoice_number if p.invoice else "-",
+            "customer_id": p.customer_id,
+            "customer_name": p.customer.company_name if p.customer else "-",
+            "amount": p.amount,
+            "payment_date": p.payment_date.isoformat() if p.payment_date else None,
+            "payment_method": p.payment_method,
+            "transaction_reference": p.transaction_reference,
+            "notes": p.notes,
+            "created_at": p.created_at.isoformat()
+        })
+    return results
+
+@router.post("/payments")
+def record_payment(pay_in: PaymentCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    invoice = db.query(Invoice).filter(Invoice.id == pay_in.invoice_id).first()
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+
+    count = db.query(Payment).count() + 1
+    pay_number = f"PAY-{date.today().year}-{count:04d}"
+
+    payment = Payment(
+        payment_number=pay_number,
+        invoice_id=pay_in.invoice_id,
+        customer_id=invoice.customer_id,
+        amount=pay_in.amount,
+        payment_date=pay_in.payment_date or date.today(),
+        payment_method=pay_in.payment_method,
+        transaction_reference=pay_in.transaction_reference,
+        notes=pay_in.notes
+    )
+    db.add(payment)
+
+    # Update Invoice Paid Amount and Balance Due
+    new_paid = invoice.paid_amount + pay_in.amount
+    invoice.paid_amount = round(new_paid, 2)
+    new_balance = max(0.0, invoice.grand_total - new_paid)
+    invoice.balance_due = round(new_balance, 2)
+
+    if invoice.balance_due <= 0.01:
+        invoice.status = "Paid"
+    elif invoice.paid_amount > 0:
+        invoice.status = "Partially Paid"
+
+    db.commit()
+    db.refresh(payment)
+
+    # Regenerate invoice PDF to reflect latest payment status
+    try:
+        company_setting = db.query(CompanySetting).first()
+        invoice.pdf_path = generate_invoice_pdf(invoice, company_setting)
+        db.commit()
+    except Exception:
+        pass
+
+    return {
+        "id": payment.id,
+        "payment_number": payment.payment_number,
+        "invoice_id": payment.invoice_id,
+        "customer_id": payment.customer_id,
+        "amount": payment.amount,
+        "payment_date": payment.payment_date.isoformat() if payment.payment_date else None,
+        "payment_method": payment.payment_method,
+        "transaction_reference": payment.transaction_reference,
+        "notes": payment.notes
+    }
+
+# ----------------- EXPENSES -----------------
+@router.get("/expenses")
+def get_expenses(
+    category: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    query = db.query(Expense)
+    if category and category != "All":
+        query = query.filter(Expense.category == category)
+    
+    expenses = query.order_by(desc(Expense.expense_date), desc(Expense.id)).all()
+    results = []
+    for exp in expenses:
+        results.append({
+            "id": exp.id,
+            "expense_number": exp.expense_number,
+            "category": exp.category,
+            "amount": exp.amount,
+            "expense_date": exp.expense_date.isoformat() if exp.expense_date else None,
+            "description": exp.description,
+            "payment_method": exp.payment_method,
+            "vendor_name": exp.vendor_name,
+            "created_at": exp.created_at.isoformat()
+        })
+    return results
+
+@router.post("/expenses")
+def create_expense(exp_in: ExpenseCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    count = db.query(Expense).count() + 1
+    exp_num = f"EXP-{date.today().year}-{count:04d}"
+
+    expense = Expense(
+        expense_number=exp_num,
+        category=exp_in.category,
+        amount=exp_in.amount,
+        expense_date=exp_in.expense_date or date.today(),
+        description=exp_in.description,
+        payment_method=exp_in.payment_method,
+        vendor_name=exp_in.vendor_name
+    )
+    db.add(expense)
+    db.commit()
+    db.refresh(expense)
+    return {
+        "id": expense.id,
+        "expense_number": expense.expense_number,
+        "category": expense.category,
+        "amount": expense.amount,
+        "expense_date": expense.expense_date.isoformat() if expense.expense_date else None,
+        "description": expense.description,
+        "payment_method": expense.payment_method,
+        "vendor_name": expense.vendor_name
+    }
+
+@router.delete("/expenses/{exp_id}")
+def delete_expense(exp_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    exp = db.query(Expense).filter(Expense.id == exp_id).first()
+    if not exp:
+        raise HTTPException(status_code=404, detail="Expense not found")
+    db.delete(exp)
+    db.commit()
+    return {"message": "Expense deleted successfully"}
+
+
+# ----------------- PROFIT & LOSS (INCOME STATEMENT) -----------------
+@router.get("/profit-and-loss")
+def get_profit_and_loss(
+    period: Optional[str] = Query("FY2025-26"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    today = date.today()
+    if period == "This Month":
+        start_date = date(today.year, today.month, 1)
+        if today.month == 12:
+            end_date = date(today.year + 1, 1, 1) - timedelta(days=1)
+        else:
+            end_date = date(today.year, today.month + 1, 1) - timedelta(days=1)
+    elif period == "Last Quarter":
+        start_date = today - timedelta(days=90)
+        end_date = today
+    elif period == "All Time":
+        start_date = date(2020, 1, 1)
+        end_date = date(today.year + 5, 12, 31)
+    else:  # "FY2025-26" or fiscal year
+        start_date = date(today.year if today.month >= 4 else today.year - 1, 4, 1)
+        end_date = date(today.year + 1 if today.month >= 4 else today.year, 3, 31)
+
+    # 1. Realized Revenue from Payments
+    payments_query = db.query(Payment).filter(
+        Payment.payment_date >= start_date,
+        Payment.payment_date <= end_date
+    )
+    payments = payments_query.order_by(desc(Payment.payment_date), desc(Payment.id)).all()
+    if not payments and period not in ["This Month", "Last Quarter"]:
+        payments = db.query(Payment).order_by(desc(Payment.payment_date), desc(Payment.id)).all()
+
+    gross_revenue = sum(p.amount for p in payments)
+
+    # Revenue by Service Category
+    rev_categories_map = {}
+    for p in payments:
+        cat_name = "General Corporate Services"
+        if p.invoice:
+            if p.invoice.application and p.invoice.application.category:
+                cat_name = p.invoice.application.category.name
+            elif p.invoice.items and len(p.invoice.items) > 0:
+                cat_name = p.invoice.items[0].description
+        if cat_name not in rev_categories_map:
+            rev_categories_map[cat_name] = {"amount": 0.0, "count": 0}
+        rev_categories_map[cat_name]["amount"] += p.amount
+        rev_categories_map[cat_name]["count"] += 1
+
+    revenue_breakdown = []
+    for cat, data in sorted(rev_categories_map.items(), key=lambda x: x[1]["amount"], reverse=True):
+        pct = round((data["amount"] / gross_revenue * 100), 2) if gross_revenue > 0 else 0.0
+        revenue_breakdown.append({
+            "category": cat,
+            "amount": round(data["amount"], 2),
+            "percentage": pct,
+            "count": data["count"]
+        })
+
+    # Accrual metrics from Invoices within the period
+    invoices_in_period = db.query(Invoice).filter(
+        Invoice.invoice_date >= start_date,
+        Invoice.invoice_date <= end_date
+    ).all()
+    if not invoices_in_period and period not in ["This Month", "Last Quarter"]:
+        invoices_in_period = db.query(Invoice).all()
+
+    invoiced_revenue = sum(inv.grand_total for inv in invoices_in_period)
+    gst_liability = sum(inv.gst_amount for inv in invoices_in_period)
+    taxable_service_value = sum(max(0.0, inv.subtotal - inv.discount_amount) for inv in invoices_in_period)
+
+    # 2. Expenses & Cost of Services
+    expenses_query = db.query(Expense).filter(
+        Expense.expense_date >= start_date,
+        Expense.expense_date <= end_date
+    )
+    expenses = expenses_query.order_by(desc(Expense.expense_date), desc(Expense.id)).all()
+    if not expenses and period not in ["This Month", "Last Quarter"]:
+        expenses = db.query(Expense).order_by(desc(Expense.expense_date), desc(Expense.id)).all()
+
+    total_expenses = sum(e.amount for e in expenses)
+
+    # Direct costs: Government Fees / Challan / Direct Statutory Fees
+    DIRECT_COST_CATEGORIES = {"Government Fees / Challan", "Direct Statutory Fees", "Challans & Stamp Duty"}
+
+    direct_costs_map = {}
+    opex_categories_map = {}
+    cost_of_services = 0.0
+    operating_expenses = 0.0
+
+    for e in expenses:
+        if e.category in DIRECT_COST_CATEGORIES:
+            cost_of_services += e.amount
+            if e.category not in direct_costs_map:
+                direct_costs_map[e.category] = {"amount": 0.0, "count": 0}
+            direct_costs_map[e.category]["amount"] += e.amount
+            direct_costs_map[e.category]["count"] += 1
+        else:
+            operating_expenses += e.amount
+            if e.category not in opex_categories_map:
+                opex_categories_map[e.category] = {"amount": 0.0, "count": 0}
+            opex_categories_map[e.category]["amount"] += e.amount
+            opex_categories_map[e.category]["count"] += 1
+
+    cost_of_services_breakdown = []
+    for cat, data in sorted(direct_costs_map.items(), key=lambda x: x[1]["amount"], reverse=True):
+        pct = round((data["amount"] / cost_of_services * 100), 2) if cost_of_services > 0 else 0.0
+        cost_of_services_breakdown.append({
+            "category": cat,
+            "amount": round(data["amount"], 2),
+            "percentage": pct,
+            "count": data["count"]
+        })
+
+    operating_expenses_breakdown = []
+    for cat, data in sorted(opex_categories_map.items(), key=lambda x: x[1]["amount"], reverse=True):
+        pct = round((data["amount"] / operating_expenses * 100), 2) if operating_expenses > 0 else 0.0
+        operating_expenses_breakdown.append({
+            "category": cat,
+            "amount": round(data["amount"], 2),
+            "percentage": pct,
+            "count": data["count"]
+        })
+
+    gross_profit = gross_revenue - cost_of_services
+    gross_margin_pct = round((gross_profit / gross_revenue * 100), 2) if gross_revenue > 0 else 0.0
+
+    operating_profit = gross_profit - operating_expenses
+    operating_margin_pct = round((operating_profit / gross_revenue * 100), 2) if gross_revenue > 0 else 0.0
+
+    net_profit = gross_revenue - total_expenses
+    net_margin_pct = round((net_profit / gross_revenue * 100), 2) if gross_revenue > 0 else 0.0
+
+    # 3. Monthly Trend
+    monthly_map = {}
+    for p in payments:
+        if p.payment_date:
+            m_key = p.payment_date.strftime("%Y-%m")
+            m_lbl = p.payment_date.strftime("%b %Y")
+            if m_key not in monthly_map:
+                monthly_map[m_key] = {
+                    "month_key": m_key,
+                    "month_label": m_lbl,
+                    "revenue": 0.0,
+                    "direct_costs": 0.0,
+                    "operating_expenses": 0.0,
+                    "total_expenses": 0.0,
+                    "net_profit": 0.0
+                }
+            monthly_map[m_key]["revenue"] += p.amount
+
+    for e in expenses:
+        if e.expense_date:
+            m_key = e.expense_date.strftime("%Y-%m")
+            m_lbl = e.expense_date.strftime("%b %Y")
+            if m_key not in monthly_map:
+                monthly_map[m_key] = {
+                    "month_key": m_key,
+                    "month_label": m_lbl,
+                    "revenue": 0.0,
+                    "direct_costs": 0.0,
+                    "operating_expenses": 0.0,
+                    "total_expenses": 0.0,
+                    "net_profit": 0.0
+                }
+            if e.category in DIRECT_COST_CATEGORIES:
+                monthly_map[m_key]["direct_costs"] += e.amount
+            else:
+                monthly_map[m_key]["operating_expenses"] += e.amount
+            monthly_map[m_key]["total_expenses"] += e.amount
+
+    monthly_trend = []
+    for m_key in sorted(monthly_map.keys()):
+        item = monthly_map[m_key]
+        item["gross_profit"] = round(item["revenue"] - item["direct_costs"], 2)
+        item["net_profit"] = round(item["revenue"] - item["total_expenses"], 2)
+        item["revenue"] = round(item["revenue"], 2)
+        item["direct_costs"] = round(item["direct_costs"], 2)
+        item["operating_expenses"] = round(item["operating_expenses"], 2)
+        item["total_expenses"] = round(item["total_expenses"], 2)
+        item["net_margin_percentage"] = round((item["net_profit"] / item["revenue"] * 100), 2) if item["revenue"] > 0 else 0.0
+        monthly_trend.append(item)
+
+    recent_payments = [
+        {
+            "id": p.id,
+            "payment_number": p.payment_number,
+            "amount": p.amount,
+            "payment_date": p.payment_date.isoformat() if p.payment_date else None,
+            "customer_name": p.customer.company_name if p.customer else "-",
+            "invoice_number": p.invoice.invoice_number if p.invoice else "-"
+        }
+        for p in payments[:6]
+    ]
+
+    recent_expenses = [
+        {
+            "id": e.id,
+            "expense_number": e.expense_number,
+            "category": e.category,
+            "amount": e.amount,
+            "expense_date": e.expense_date.isoformat() if e.expense_date else None,
+            "vendor_name": e.vendor_name or "-"
+        }
+        for e in expenses[:6]
+    ]
+
+    return {
+        "period": period,
+        "start_date": start_date.isoformat(),
+        "end_date": end_date.isoformat(),
+        "summary": {
+            "gross_revenue": round(gross_revenue, 2),
+            "invoiced_revenue": round(invoiced_revenue, 2),
+            "taxable_service_value": round(taxable_service_value, 2),
+            "gst_liability": round(gst_liability, 2),
+            "cost_of_services": round(cost_of_services, 2),
+            "gross_profit": round(gross_profit, 2),
+            "gross_margin_percentage": gross_margin_pct,
+            "operating_expenses": round(operating_expenses, 2),
+            "operating_profit": round(operating_profit, 2),
+            "operating_margin_percentage": operating_margin_pct,
+            "total_expenses": round(total_expenses, 2),
+            "net_profit": round(net_profit, 2),
+            "net_margin_percentage": net_margin_pct
+        },
+        "revenue_breakdown": revenue_breakdown,
+        "cost_of_services_breakdown": cost_of_services_breakdown,
+        "operating_expenses_breakdown": operating_expenses_breakdown,
+        "monthly_trend": monthly_trend,
+        "recent_payments": recent_payments,
+        "recent_expenses": recent_expenses
+    }
