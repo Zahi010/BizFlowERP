@@ -59,3 +59,13 @@ DEFAULT_GST_RATE = 18.0
 CURRENCY_CODE = "INR"
 CURRENCY_SYMBOL = "₹"
 
+# Environment & Security Configuration (Fail-Secure by default)
+ENVIRONMENT = os.getenv("ENVIRONMENT", "production").strip().lower()
+# Demo user switching is strictly forbidden in production and on Vercel deployments.
+# It can only be active if ENVIRONMENT is explicitly "development" AND ENABLE_DEMO_SWITCHING is "true".
+ENABLE_DEMO_SWITCHING = (
+    ENVIRONMENT == "development" 
+    and not IS_VERCEL 
+    and os.getenv("ENABLE_DEMO_SWITCHING", "false").strip().lower() in ("true", "1", "yes")
+)
+

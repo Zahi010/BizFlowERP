@@ -1,8 +1,8 @@
 from datetime import datetime, date
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
-from sqlalchemy import desc
+from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import desc, func
 from app.database import get_db
 from app.models import Employee, Role, User, Task, ServiceApplication
 from app.schemas import EmployeeCreate, EmployeeUpdate, TaskCreate
@@ -23,13 +23,23 @@ def get_employees(
     if status and status != "All":
         query = query.filter(Employee.status == status)
 
+    # Pre-aggregate active applications and tasks in 2 single queries instead of 2 * N lazy queries
+    app_counts = dict(
+        db.query(ServiceApplication.assigned_to_id, func.count(ServiceApplication.id))
+        .filter(ServiceApplication.status.notin_(["Completed", "Cancelled", "Rejected"]))
+        .group_by(ServiceApplication.assigned_to_id).all()
+    )
+    task_counts = dict(
+        db.query(Task.assigned_to_id, func.count(Task.id))
+        .group_by(Task.assigned_to_id).all()
+    )
+
+    query = query.options(
+        joinedload(Employee.user).joinedload(User.role)
+    )
     employees = query.order_by(Employee.employee_code.asc()).all()
     results = []
     for emp in employees:
-        active_apps = db.query(ServiceApplication).filter(
-            ServiceApplication.assigned_to_id == emp.id,
-            ServiceApplication.status.notin_(["Completed", "Cancelled", "Rejected"])
-        ).count()
         results.append({
             "id": emp.id,
             "employee_code": emp.employee_code,
@@ -44,8 +54,8 @@ def get_employees(
             "joining_date": emp.joining_date.isoformat() if emp.joining_date else None,
             "status": emp.status,
             "role": emp.user.role.name if emp.user and emp.user.role else "Employee",
-            "active_applications_count": active_apps,
-            "assigned_tasks_count": len(emp.assigned_tasks)
+            "active_applications_count": app_counts.get(emp.id, 0),
+            "assigned_tasks_count": task_counts.get(emp.id, 0)
         })
     return results
 

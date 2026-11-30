@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta, date
 from typing import Optional
 from fastapi import APIRouter, Depends, Query
@@ -23,18 +24,34 @@ def get_dashboard_stats(
     if period == "This Month":
         start_date = date(today.year, today.month, 1)
         if today.month == 12:
-            end_date = date(today.year + 1, 1, 1)
+            end_date = date(today.year, 12, 31)
         else:
-            end_date = date(today.year, today.month + 1, 1)
+            end_date = date(today.year, today.month + 1, 1) - timedelta(days=1)
         months_window = 1
     elif period == "Last Quarter":
         start_date = today - timedelta(days=90)
-        end_date = today + timedelta(days=1)
+        end_date = today
         months_window = 3
-    else:  # "FY2025-26" or fiscal year
-        start_date = date(today.year if today.month >= 4 else today.year - 1, 4, 1)
-        end_date = date(today.year + 1 if today.month >= 4 else today.year, 3, 31)
-        months_window = 6
+    elif period == "FY2025-26":
+        start_date = date(2025, 4, 1)
+        end_date = date(2026, 3, 31)
+        months_window = 12
+    elif period == "FY2026-27":
+        start_date = date(2026, 4, 1)
+        end_date = date(2027, 3, 31)
+        months_window = 12
+    else:  # Generic FY parser or fallback
+        m = re.match(r"FY(\d{4})-(\d{2,4})", period or "")
+        if m:
+            s_year = int(m.group(1))
+            start_date = date(s_year, 4, 1)
+            end_date = date(s_year + 1, 3, 31)
+            months_window = 12
+        else:
+            cur_fy_start = today.year if today.month >= 4 else today.year - 1
+            start_date = date(cur_fy_start, 4, 1)
+            end_date = date(cur_fy_start + 1, 3, 31)
+            months_window = 12
 
     # 1. Total Customers
     total_customers = db.query(Customer).count()
@@ -55,32 +72,13 @@ def get_dashboard_stats(
         Invoice.status.in_(["Unpaid", "Partially Paid", "Overdue"])
     ).scalar()
 
-    # 6. Total Revenue (sum of recorded payments according to period)
-    if period == "This Month":
-        total_revenue_val = db.query(func.coalesce(func.sum(Payment.amount), 0.0)).filter(
-            Payment.payment_date >= start_date, Payment.payment_date < end_date
-        ).scalar()
-        total_expenses_val = db.query(func.coalesce(func.sum(Expense.amount), 0.0)).filter(
-            Expense.expense_date >= start_date, Expense.expense_date < end_date
-        ).scalar()
-    elif period == "Last Quarter":
-        total_revenue_val = db.query(func.coalesce(func.sum(Payment.amount), 0.0)).filter(
-            Payment.payment_date >= start_date, Payment.payment_date <= end_date
-        ).scalar()
-        total_expenses_val = db.query(func.coalesce(func.sum(Expense.amount), 0.0)).filter(
-            Expense.expense_date >= start_date, Expense.expense_date <= end_date
-        ).scalar()
-    else:
-        total_revenue_val = db.query(func.coalesce(func.sum(Payment.amount), 0.0)).filter(
-            Payment.payment_date >= start_date
-        ).scalar()
-        total_expenses_val = db.query(func.coalesce(func.sum(Expense.amount), 0.0)).filter(
-            Expense.expense_date >= start_date
-        ).scalar()
-        if total_revenue_val == 0.0:
-            total_revenue_val = db.query(func.coalesce(func.sum(Payment.amount), 0.0)).scalar()
-        if total_expenses_val == 0.0:
-            total_expenses_val = db.query(func.coalesce(func.sum(Expense.amount), 0.0)).scalar()
+    # 6. Total Revenue & Expenses (strictly bounded to the requested period)
+    total_revenue_val = db.query(func.coalesce(func.sum(Payment.amount), 0.0)).filter(
+        Payment.payment_date >= start_date, Payment.payment_date <= end_date
+    ).scalar()
+    total_expenses_val = db.query(func.coalesce(func.sum(Expense.amount), 0.0)).filter(
+        Expense.expense_date >= start_date, Expense.expense_date <= end_date
+    ).scalar()
 
     # 9. Revenue Overview Chart Data (period-adaptive)
     revenue_chart = []

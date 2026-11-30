@@ -29,6 +29,7 @@ import { crmApi, employeesApi, servicesApi } from '../services/api';
 import { Customer, Lead, FollowUp, Employee } from '../types';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
+import { TableSkeleton, CardSkeleton } from '../components/common/TableSkeleton';
 
 interface CRMViewProps {
   initialSubTab?: 'leads' | 'customers' | 'followups';
@@ -44,6 +45,7 @@ export const CRMView: React.FC<CRMViewProps> = ({
   onNavigate,
 }) => {
   const [activeTab, setActiveTab] = useState<'leads' | 'customers' | 'followups'>(initialSubTab);
+  const [isLoading, setIsLoading] = useState(true);
 
   // Leads State
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -117,6 +119,7 @@ export const CRMView: React.FC<CRMViewProps> = ({
 
   const loadData = async () => {
     try {
+      setIsLoading(true);
       const results = await Promise.allSettled([
         crmApi.getLeads(),
         crmApi.getCustomers(),
@@ -135,6 +138,8 @@ export const CRMView: React.FC<CRMViewProps> = ({
       }
     } catch (err) {
       console.error('Error loading CRM data', err);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -470,7 +475,9 @@ export const CRMView: React.FC<CRMViewProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredLeads.length === 0 ? (
+                    {isLoading ? (
+                      <TableSkeleton columns={7} rows={6} />
+                    ) : filteredLeads.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="py-12 text-center text-slate-400">
                           No leads matching the criteria.
@@ -566,7 +573,16 @@ export const CRMView: React.FC<CRMViewProps> = ({
                     </div>
 
                     <div className="space-y-2.5 flex-1 overflow-y-auto">
-                      {stageLeads.map((lead) => (
+                      {isLoading ? (
+                        Array.from({ length: 2 }).map((_, i) => (
+                          <div key={i} className="bg-white/80 p-3 rounded-lg border border-slate-200 animate-pulse space-y-2">
+                            <div className="h-3 bg-slate-200 rounded w-1/3" />
+                            <div className="h-4 bg-slate-200 rounded w-2/3" />
+                            <div className="h-3 bg-slate-100 rounded w-1/2" />
+                          </div>
+                        ))
+                      ) : (
+                        stageLeads.map((lead) => (
                         <div
                           key={lead.id}
                           className="bg-white p-3 rounded-lg border border-slate-200 shadow-xs hover:border-blue-400 transition-all text-xs"
@@ -597,7 +613,7 @@ export const CRMView: React.FC<CRMViewProps> = ({
                             )}
                           </div>
                         </div>
-                      ))}
+                      )))}
                     </div>
                   </div>
                 );
@@ -659,7 +675,9 @@ export const CRMView: React.FC<CRMViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredCustomers.length === 0 ? (
+                  {isLoading ? (
+                    <TableSkeleton columns={7} rows={6} />
+                  ) : filteredCustomers.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-12 text-center text-slate-400">
                         No clients found matching the query.
@@ -774,7 +792,11 @@ export const CRMView: React.FC<CRMViewProps> = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredFollowups.length === 0 ? (
+            {isLoading ? (
+              <div className="col-span-full">
+                <CardSkeleton count={3} />
+              </div>
+            ) : filteredFollowups.length === 0 ? (
               <div className="col-span-full py-12 text-center text-xs text-slate-400 bg-white rounded-xl border border-slate-200">
                 No follow-ups in this view.
               </div>

@@ -19,11 +19,77 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// High-performance client-side in-memory cache
+interface CacheItem {
+  response: any;
+  timestamp: number;
+}
+
+const apiCache = new Map<string, CacheItem>();
+const inFlightRequests = new Map<string, Promise<any>>();
+const DEFAULT_TTL_MS = 60 * 1000; // 60 seconds
+
+export const clearApiCache = (pattern?: string) => {
+  if (!pattern) {
+    apiCache.clear();
+    return;
+  }
+  for (const key of Array.from(apiCache.keys())) {
+    if (key.includes(pattern)) {
+      apiCache.delete(key);
+    }
+  }
+};
+
+export const cachedGet = async (url: string, config?: any, ttlMs: number = DEFAULT_TTL_MS) => {
+  const cacheKey = `${url}?${JSON.stringify(config?.params || {})}`;
+  const now = Date.now();
+  const cached = apiCache.get(cacheKey);
+
+  if (cached && now - cached.timestamp < ttlMs) {
+    return cached.response;
+  }
+
+  // Deduplicate concurrent requests
+  if (inFlightRequests.has(cacheKey)) {
+    return inFlightRequests.get(cacheKey);
+  }
+
+  const promise = api.get(url, config)
+    .then((res) => {
+      apiCache.set(cacheKey, { response: res, timestamp: Date.now() });
+      inFlightRequests.delete(cacheKey);
+      return res;
+    })
+    .catch((err) => {
+      inFlightRequests.delete(cacheKey);
+      throw err;
+    });
+
+  inFlightRequests.set(cacheKey, promise);
+  return promise;
+};
+
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    // Automatically purge related caches on successful mutations
+    const method = response.config?.method?.toLowerCase();
+    if (method && method !== 'get') {
+      const url = response.config?.url || '';
+      if (url.includes('/api/crm')) clearApiCache('/api/crm');
+      if (url.includes('/api/finance')) clearApiCache('/api/finance');
+      if (url.includes('/api/services')) clearApiCache('/api/services');
+      if (url.includes('/api/documents')) clearApiCache('/api/documents');
+      if (url.includes('/api/employees')) clearApiCache('/api/employees');
+      clearApiCache('/api/dashboard');
+      clearApiCache('/api/reports');
+    }
+    return response;
+  },
   (error) => {
     if (error.response?.status === 401 && !error.config?.url?.includes('/api/auth/login')) {
       localStorage.removeItem('bizflow_token');
+      clearApiCache();
     }
     return Promise.reject(error);
   }
@@ -39,27 +105,27 @@ export const authApi = {
 
 // Dashboard
 export const dashboardApi = {
-  getStats: (period?: string) => api.get('/api/dashboard/stats', { params: { period } }),
+  getStats: (period?: string) => cachedGet('/api/dashboard/stats', { params: { period } }),
 };
 
 // CRM
 export const crmApi = {
   // Leads
-  getLeads: (params?: any) => api.get('/api/crm/leads', { params }),
+  getLeads: (params?: any) => cachedGet('/api/crm/leads', { params }),
   createLead: (data: any) => api.post('/api/crm/leads', data),
   updateLead: (id: number, data: any) => api.put(`/api/crm/leads/${id}`, data),
   deleteLead: (id: number) => api.delete(`/api/crm/leads/${id}`),
   convertLead: (id: number) => api.post(`/api/crm/leads/${id}/convert`),
 
   // Customers
-  getCustomers: (params?: any) => api.get('/api/crm/customers', { params }),
-  getCustomerDetails: (id: number) => api.get(`/api/crm/customers/${id}`),
+  getCustomers: (params?: any) => cachedGet('/api/crm/customers', { params }),
+  getCustomerDetails: (id: number) => cachedGet(`/api/crm/customers/${id}`),
   createCustomer: (data: any) => api.post('/api/crm/customers', data),
   updateCustomer: (id: number, data: any) => api.put(`/api/crm/customers/${id}`, data),
   deleteCustomer: (id: number) => api.delete(`/api/crm/customers/${id}`),
 
   // Follow-ups
-  getFollowUps: (params?: any) => api.get('/api/crm/followups', { params }),
+  getFollowUps: (params?: any) => cachedGet('/api/crm/followups', { params }),
   createFollowUp: (data: any) => api.post('/api/crm/followups', data),
   updateFollowUp: (id: number, data: any) => api.put(`/api/crm/followups/${id}`, data),
   toggleFollowUp: (id: number) => api.post(`/api/crm/followups/${id}/toggle-complete`),
@@ -68,12 +134,12 @@ export const crmApi = {
 
 // Services
 export const servicesApi = {
-  getCategories: () => api.get('/api/services/categories'),
+  getCategories: () => cachedGet('/api/services/categories'),
   createCategory: (data: any) => api.post('/api/services/categories', data),
   updateCategory: (id: number, data: any) => api.put(`/api/services/categories/${id}`, data),
 
-  getApplications: (params?: any) => api.get('/api/services/applications', { params }),
-  getApplicationDetails: (id: number) => api.get(`/api/services/applications/${id}`),
+  getApplications: (params?: any) => cachedGet('/api/services/applications', { params }),
+  getApplicationDetails: (id: number) => cachedGet(`/api/services/applications/${id}`),
   createApplication: (data: any) => api.post('/api/services/applications', data),
   updateApplication: (id: number, data: any) => api.put(`/api/services/applications/${id}`, data),
   deleteApplication: (id: number) => api.delete(`/api/services/applications/${id}`),
@@ -81,7 +147,7 @@ export const servicesApi = {
 
 // Documents
 export const documentsApi = {
-  getDocuments: (params?: any) => api.get('/api/documents', { params }),
+  getDocuments: (params?: any) => cachedGet('/api/documents', { params }),
   uploadDocument: (formData: FormData) =>
     api.post('/api/documents/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
@@ -100,61 +166,67 @@ export const documentsApi = {
 // Finance
 export const financeApi = {
   // Quotations
-  getQuotations: (params?: any) => api.get('/api/finance/quotations', { params }),
-  getQuotationDetail: (id: number) => api.get(`/api/finance/quotations/${id}`),
+  getQuotations: (params?: any) => cachedGet('/api/finance/quotations', { params }),
+  getQuotationDetail: (id: number) => cachedGet(`/api/finance/quotations/${id}`),
   createQuotation: (data: any) => api.post('/api/finance/quotations', data),
   convertQuotationToInvoice: (id: number) => api.post(`/api/finance/quotations/${id}/convert-to-invoice`),
   deleteQuotation: (id: number) => api.delete(`/api/finance/quotations/${id}`),
-  getQuotationPdfUrl: (id: number) => `${API_BASE_URL}/api/finance/quotations/${id}/pdf`,
+  getQuotationPdfUrl: (id: number) => {
+    const token = localStorage.getItem('bizflow_token');
+    return `${API_BASE_URL}/api/finance/quotations/${id}/pdf${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+  },
 
   // Invoices
-  getInvoices: (params?: any) => api.get('/api/finance/invoices', { params }),
-  getInvoiceDetail: (id: number) => api.get(`/api/finance/invoices/${id}`),
+  getInvoices: (params?: any) => cachedGet('/api/finance/invoices', { params }),
+  getInvoiceDetail: (id: number) => cachedGet(`/api/finance/invoices/${id}`),
   createInvoice: (data: any) => api.post('/api/finance/invoices', data),
   deleteInvoice: (id: number) => api.delete(`/api/finance/invoices/${id}`),
-  getInvoicePdfUrl: (id: number) => `${API_BASE_URL}/api/finance/invoices/${id}/pdf`,
+  getInvoicePdfUrl: (id: number) => {
+    const token = localStorage.getItem('bizflow_token');
+    return `${API_BASE_URL}/api/finance/invoices/${id}/pdf${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+  },
 
   // Payments
-  getPayments: (params?: any) => api.get('/api/finance/payments', { params }),
+  getPayments: (params?: any) => cachedGet('/api/finance/payments', { params }),
   recordPayment: (data: any) => api.post('/api/finance/payments', data),
 
   // Expenses
-  getExpenses: (params?: any) => api.get('/api/finance/expenses', { params }),
+  getExpenses: (params?: any) => cachedGet('/api/finance/expenses', { params }),
   createExpense: (data: any) => api.post('/api/finance/expenses', data),
   deleteExpense: (id: number) => api.delete(`/api/finance/expenses/${id}`),
 
   // Profit & Loss Statement
-  getProfitAndLoss: (period?: string) => api.get('/api/finance/profit-and-loss', { params: { period } }),
+  getProfitAndLoss: (period?: string) => cachedGet('/api/finance/profit-and-loss', { params: { period } }),
 };
 
 // Employees
 export const employeesApi = {
-  getEmployees: (params?: any) => api.get('/api/employees', { params }),
+  getEmployees: (params?: any) => cachedGet('/api/employees', { params }),
   createEmployee: (data: any) => api.post('/api/employees', data),
   updateEmployee: (id: number, data: any) => api.put(`/api/employees/${id}`, data),
-  getRoles: () => api.get('/api/employees/roles'),
+  getRoles: () => cachedGet('/api/employees/roles'),
 
   // Tasks
-  getTasks: (params?: any) => api.get('/api/employees/tasks', { params }),
+  getTasks: (params?: any) => cachedGet('/api/employees/tasks', { params }),
   createTask: (data: any) => api.post('/api/employees/tasks', data),
   toggleTaskStatus: (id: number) => api.put(`/api/employees/tasks/${id}/toggle-status`),
 };
 
 // Reports
 export const reportsApi = {
-  getAnalytics: (period?: string) => api.get('/api/reports/analytics', { params: { period } }),
+  getAnalytics: (period?: string) => cachedGet('/api/reports/analytics', { params: { period } }),
 };
 
 // Notifications
 export const notificationsApi = {
-  getNotifications: () => api.get('/api/notifications'),
+  getNotifications: () => cachedGet('/api/notifications'),
   markAsRead: (id: number) => api.put(`/api/notifications/${id}/read`),
   markAllAsRead: () => api.post('/api/notifications/mark-all-read'),
 };
 
 // Settings
 export const settingsApi = {
-  getCompany: () => api.get('/api/settings/company'),
+  getCompany: () => cachedGet('/api/settings/company'),
   updateCompany: (data: any) => api.put('/api/settings/company', data),
 };
 

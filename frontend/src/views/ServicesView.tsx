@@ -25,6 +25,7 @@ import { servicesApi, crmApi, employeesApi } from '../services/api';
 import { ServiceApplication, ServiceCategory, Customer, Employee } from '../types';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
+import { TableSkeleton } from '../components/common/TableSkeleton';
 
 interface ServicesViewProps {
   initialFilter?: 'all' | 'new' | 'pending' | 'completed';
@@ -38,6 +39,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
   onNavigate,
 }) => {
   const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'completed'>('all');
+  const [isLoading, setIsLoading] = useState(true);
   const [applications, setApplications] = useState<ServiceApplication[]>([]);
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -138,6 +140,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
 
   const loadData = async () => {
     try {
+      setIsLoading(true);
       const results = await Promise.allSettled([
         servicesApi.getApplications({ status_filter: activeTab }),
         servicesApi.getCategories(),
@@ -170,6 +173,8 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
       }
     } catch (err) {
       console.error(err);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -414,7 +419,9 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredApps.length === 0 ? (
+              {isLoading ? (
+                <TableSkeleton columns={8} rows={6} />
+              ) : filteredApps.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-slate-400">
                     No service applications found.

@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import datetime, date, timedelta
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -18,7 +19,7 @@ from app.schemas import (
 )
 from app.services.pdf_service import generate_invoice_pdf, generate_quotation_pdf
 from app.config import PDFS_DIR
-from app.auth import get_current_user, require_roles
+from app.auth import get_current_user, require_roles, get_current_user_flexible
 
 router = APIRouter(prefix="/api/finance", tags=["Finance"])
 
@@ -102,7 +103,11 @@ def get_quotation_detail(quotation_id: int, db: Session = Depends(get_db), curre
     }
 
 @router.post("/quotations")
-def create_quotation(q_in: QuotationCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def create_quotation(
+    q_in: QuotationCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Manager", "Accountant"]))
+):
     year = date.today().year
     count = db.query(Quotation).count() + 1
     q_num = f"QT-{year}-{count:04d}"
@@ -171,10 +176,29 @@ def create_quotation(q_in: QuotationCreate, db: Session = Depends(get_db), curre
     }
 
 @router.get("/quotations/{quotation_id}/pdf")
-def download_quotation_pdf(quotation_id: int, db: Session = Depends(get_db)):
-    q = db.query(Quotation).filter(Quotation.id == quotation_id).first()
+def download_quotation_pdf(
+    quotation_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user_flexible)
+):
+    q = db.query(Quotation).options(
+        joinedload(Quotation.lead),
+        joinedload(Quotation.customer)
+    ).filter(Quotation.id == quotation_id).first()
     if not q:
         raise HTTPException(status_code=404, detail="Quotation not found")
+
+    user_role = current_user.role.name if current_user.role else "Employee"
+    if user_role not in ["Super Admin", "Administrator", "Manager", "Accountant"]:
+        is_assigned = False
+        if q.lead and current_user.employee and q.lead.assigned_to_id == current_user.employee.id:
+            is_assigned = True
+        
+        if not is_assigned:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied. Quotation downloads require billing or lead assignment privileges."
+            )
     
     PDFS_DIR.mkdir(parents=True, exist_ok=True)
     if not q.pdf_path or not os.path.exists(q.pdf_path):
@@ -193,7 +217,7 @@ def download_quotation_pdf(quotation_id: int, db: Session = Depends(get_db)):
 def convert_quotation_to_invoice(
     quotation_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Accountant"]))
 ):
     q = db.query(Quotation).filter(Quotation.id == quotation_id).first()
     if not q:
@@ -392,7 +416,11 @@ def get_invoice_detail(invoice_id: int, db: Session = Depends(get_db), current_u
     }
 
 @router.post("/invoices")
-def create_invoice(inv_in: InvoiceCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def create_invoice(
+    inv_in: InvoiceCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Accountant"]))
+):
     year = date.today().year
     count = db.query(Invoice).count() + 1
     inv_num = f"INV-{year}-{count:04d}"
@@ -482,11 +510,30 @@ def create_invoice(inv_in: InvoiceCreate, db: Session = Depends(get_db), current
     }
 
 @router.get("/invoices/{invoice_id}/pdf")
-def download_invoice_pdf(invoice_id: int, db: Session = Depends(get_db)):
-    inv = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+def download_invoice_pdf(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user_flexible)
+):
+    inv = db.query(Invoice).options(
+        joinedload(Invoice.application),
+        joinedload(Invoice.customer)
+    ).filter(Invoice.id == invoice_id).first()
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
     
+    user_role = current_user.role.name if current_user.role else "Employee"
+    if user_role not in ["Super Admin", "Administrator", "Manager", "Accountant"]:
+        is_assigned = False
+        if inv.application and current_user.employee and inv.application.assigned_to_id == current_user.employee.id:
+            is_assigned = True
+        
+        if not is_assigned:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied. Invoice downloads require billing or case assignment privileges."
+            )
+
     PDFS_DIR.mkdir(parents=True, exist_ok=True)
     if not inv.pdf_path or not os.path.exists(inv.pdf_path):
         company_setting = db.query(CompanySetting).first()
@@ -550,7 +597,11 @@ def get_payments(
     return results
 
 @router.post("/payments")
-def record_payment(pay_in: PaymentCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def record_payment(
+    pay_in: PaymentCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Accountant"]))
+):
     invoice = db.query(Invoice).filter(Invoice.id == pay_in.invoice_id).first()
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
@@ -632,7 +683,11 @@ def get_expenses(
     return results
 
 @router.post("/expenses")
-def create_expense(exp_in: ExpenseCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def create_expense(
+    exp_in: ExpenseCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Manager", "Accountant"]))
+):
     count = db.query(Expense).count() + 1
     exp_num = f"EXP-{date.today().year}-{count:04d}"
 
@@ -660,7 +715,11 @@ def create_expense(exp_in: ExpenseCreate, db: Session = Depends(get_db), current
     }
 
 @router.delete("/expenses/{exp_id}")
-def delete_expense(exp_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def delete_expense(
+    exp_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Accountant"]))
+):
     exp = db.query(Expense).filter(Expense.id == exp_id).first()
     if not exp:
         raise HTTPException(status_code=404, detail="Expense not found")
@@ -674,33 +733,46 @@ def delete_expense(exp_id: int, db: Session = Depends(get_db), current_user: Use
 def get_profit_and_loss(
     period: Optional[str] = Query("FY2025-26"),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Manager", "Accountant"]))
 ):
     today = date.today()
     if period == "This Month":
         start_date = date(today.year, today.month, 1)
         if today.month == 12:
-            end_date = date(today.year + 1, 1, 1) - timedelta(days=1)
+            end_date = date(today.year, 12, 31)
         else:
             end_date = date(today.year, today.month + 1, 1) - timedelta(days=1)
     elif period == "Last Quarter":
         start_date = today - timedelta(days=90)
         end_date = today
     elif period == "All Time":
-        start_date = date(2020, 1, 1)
-        end_date = date(today.year + 5, 12, 31)
-    else:  # "FY2025-26" or fiscal year
-        start_date = date(today.year if today.month >= 4 else today.year - 1, 4, 1)
-        end_date = date(today.year + 1 if today.month >= 4 else today.year, 3, 31)
+        start_date = date(2000, 1, 1)
+        end_date = date(today.year + 10, 12, 31)
+    elif period == "FY2025-26":
+        start_date = date(2025, 4, 1)
+        end_date = date(2026, 3, 31)
+    elif period == "FY2026-27":
+        start_date = date(2026, 4, 1)
+        end_date = date(2027, 3, 31)
+    else:  # Generic FY parser or fallback
+        m = re.match(r"FY(\d{4})-(\d{2,4})", period or "")
+        if m:
+            s_year = int(m.group(1))
+            start_date = date(s_year, 4, 1)
+            end_date = date(s_year + 1, 3, 31)
+        else:
+            cur_fy_start = today.year if today.month >= 4 else today.year - 1
+            start_date = date(cur_fy_start, 4, 1)
+            end_date = date(cur_fy_start + 1, 3, 31)
 
-    # 1. Realized Revenue from Payments
-    payments_query = db.query(Payment).filter(
+    # 1. Realized Revenue from Payments (strictly bounded by period)
+    payments = db.query(Payment).options(
+        joinedload(Payment.invoice).joinedload(Invoice.application).joinedload(ServiceApplication.category),
+        joinedload(Payment.invoice).joinedload(Invoice.items)
+    ).filter(
         Payment.payment_date >= start_date,
         Payment.payment_date <= end_date
-    )
-    payments = payments_query.order_by(desc(Payment.payment_date), desc(Payment.id)).all()
-    if not payments and period not in ["This Month", "Last Quarter"]:
-        payments = db.query(Payment).order_by(desc(Payment.payment_date), desc(Payment.id)).all()
+    ).order_by(desc(Payment.payment_date), desc(Payment.id)).all()
 
     gross_revenue = sum(p.amount for p in payments)
 
@@ -733,21 +805,16 @@ def get_profit_and_loss(
         Invoice.invoice_date >= start_date,
         Invoice.invoice_date <= end_date
     ).all()
-    if not invoices_in_period and period not in ["This Month", "Last Quarter"]:
-        invoices_in_period = db.query(Invoice).all()
 
     invoiced_revenue = sum(inv.grand_total for inv in invoices_in_period)
     gst_liability = sum(inv.gst_amount for inv in invoices_in_period)
     taxable_service_value = sum(max(0.0, inv.subtotal - inv.discount_amount) for inv in invoices_in_period)
 
-    # 2. Expenses & Cost of Services
-    expenses_query = db.query(Expense).filter(
+    # 2. Expenses & Cost of Services (strictly bounded by period)
+    expenses = db.query(Expense).filter(
         Expense.expense_date >= start_date,
         Expense.expense_date <= end_date
-    )
-    expenses = expenses_query.order_by(desc(Expense.expense_date), desc(Expense.id)).all()
-    if not expenses and period not in ["This Month", "Last Quarter"]:
-        expenses = db.query(Expense).order_by(desc(Expense.expense_date), desc(Expense.id)).all()
+    ).order_by(desc(Expense.expense_date), desc(Expense.id)).all()
 
     total_expenses = sum(e.amount for e in expenses)
 

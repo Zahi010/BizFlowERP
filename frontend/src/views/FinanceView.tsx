@@ -29,6 +29,7 @@ import { financeApi, crmApi, servicesApi, downloadFileBlob } from '../services/a
 import { Invoice, Quotation, Payment, Expense, Customer, ServiceApplication, ProfitAndLossData } from '../types';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
+import { TableSkeleton } from '../components/common/TableSkeleton';
 
 interface FinanceViewProps {
   initialSubTab?: 'quotations' | 'invoices' | 'payments' | 'expenses' | 'pl';
@@ -42,6 +43,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const [activeTab, setActiveTab] = useState<'quotations' | 'invoices' | 'payments' | 'expenses' | 'pl'>(
     initialSubTab
   );
+  const [isLoading, setIsLoading] = useState(true);
 
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [quotations, setQuotations] = useState<Quotation[]>([]);
@@ -143,6 +145,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
 
   const loadData = async () => {
     try {
+      setIsLoading(true);
       const results = await Promise.allSettled([
         financeApi.getInvoices(),
         financeApi.getQuotations(),
@@ -157,9 +160,11 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
       if (results[3].status === 'fulfilled') setExpenses(results[3].value.data);
       if (results[4].status === 'fulfilled') setCustomers(results[4].value.data);
       if (results[5].status === 'fulfilled') setApplications(results[5].value.data);
-      await fetchProfitAndLoss(plPeriod);
+      fetchProfitAndLoss(plPeriod);
     } catch (err) {
       console.error(err);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -553,7 +558,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredInvoices.length === 0 ? (
+                  {isLoading ? (
+                    <TableSkeleton columns={9} rows={6} />
+                  ) : filteredInvoices.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="py-12 text-center text-slate-400">
                         No invoices found.
@@ -651,7 +658,16 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {quotations.map((quot) => (
+                  {isLoading ? (
+                    <TableSkeleton columns={9} rows={5} />
+                  ) : quotations.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="py-12 text-center text-slate-400">
+                        No quotations created yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    quotations.map((quot) => (
                     <tr key={quot.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3 px-4 font-mono font-bold text-blue-600">
                         {quot.quotation_number}
@@ -702,7 +718,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                         </button>
                       </td>
                     </tr>
-                  ))}
+                  )))}
                 </tbody>
               </table>
             </div>
@@ -728,7 +744,16 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {payments.map((p) => (
+                  {isLoading ? (
+                    <TableSkeleton columns={7} rows={5} />
+                  ) : payments.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-12 text-center text-slate-400">
+                        No payment transactions recorded.
+                      </td>
+                    </tr>
+                  ) : (
+                    payments.map((p) => (
                     <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3 px-4 font-mono font-bold text-blue-600">
                         {p.payment_number}
@@ -744,7 +769,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                         ₹{p.amount.toLocaleString('en-IN')}
                       </td>
                     </tr>
-                  ))}
+                  )))}
                 </tbody>
               </table>
             </div>
@@ -800,7 +825,16 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredExpenses.map((exp) => (
+                  {isLoading ? (
+                    <TableSkeleton columns={8} rows={5} />
+                  ) : filteredExpenses.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-12 text-center text-slate-400">
+                        No expense records found.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredExpenses.map((exp) => (
                     <tr key={exp.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3 px-4 font-mono font-bold text-slate-700">
                         {exp.expense_number}
@@ -827,7 +861,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                         </button>
                       </td>
                     </tr>
-                  ))}
+                  )))}
                 </tbody>
               </table>
             </div>
@@ -857,7 +891,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               {/* Period Filter Buttons */}
               <div className="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs">
-                {['FY2025-26', 'This Month', 'Last Quarter', 'All Time'].map((p) => (
+                {['FY2025-26', 'FY2026-27', 'This Month', 'Last Quarter', 'All Time'].map((p) => (
                   <button
                     key={p}
                     onClick={() => {
@@ -1021,7 +1055,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                 <p className="text-xs text-slate-500">Corporate Secretarial &amp; Services Revenue Schedule</p>
               </div>
               <div className="text-xs font-mono font-semibold text-slate-600">
-                FY 2025–2026
+                {plData?.period || plPeriod} ({plData?.start_date} to {plData?.end_date})
               </div>
             </div>
 

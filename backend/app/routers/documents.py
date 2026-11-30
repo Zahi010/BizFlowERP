@@ -10,7 +10,7 @@ from sqlalchemy import or_, desc
 from app.database import get_db
 from app.models import Document, Customer, ServiceApplication, User, Notification, CompanySetting
 from app.config import DOCUMENTS_DIR
-from app.auth import get_current_user
+from app.auth import get_current_user, get_current_user_flexible
 from app.services.pdf_service import generate_document_pdf
 
 router = APIRouter(prefix="/api/documents", tags=["Document Management"])
@@ -159,8 +159,8 @@ async def upload_document(
 @router.get("/{doc_id}/download")
 def download_document(
     doc_id: int,
-    token: Optional[str] = Query(None),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user_flexible)
 ):
     doc = db.query(Document).options(
         joinedload(Document.customer),
@@ -168,6 +168,30 @@ def download_document(
     ).filter(Document.id == doc_id).first()
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
+
+    user_role = current_user.role.name if current_user.role else "Employee"
+    
+    # Super Admin, Administrator, Manager, and Accountant have full organizational document access
+    if user_role not in ["Super Admin", "Administrator", "Manager", "Accountant"]:
+        # Case workers (Employee) can access:
+        # 1. Documents they personally uploaded
+        # 2. Documents linked to an application assigned to them
+        # 3. Documents with no assigned caseworker (unassigned general pool)
+        is_uploader = (doc.uploaded_by_id == current_user.id)
+        is_assigned_app = False
+        is_unassigned = True
+
+        if doc.application:
+            if current_user.employee and doc.application.assigned_to_id == current_user.employee.id:
+                is_assigned_app = True
+            elif doc.application.assigned_to_id is not None:
+                is_unassigned = False
+
+        if not (is_uploader or is_assigned_app or is_unassigned):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied. You do not have permission to access this document."
+            )
     
     DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)
     if not doc.file_path or not os.path.exists(doc.file_path):

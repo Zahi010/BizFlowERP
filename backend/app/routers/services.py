@@ -19,7 +19,11 @@ router = APIRouter(prefix="/api/services", tags=["Service Management"])
 # ----------------- SERVICE CATEGORIES -----------------
 @router.get("/categories")
 def get_categories(db: Session = Depends(get_db)):
-    cats = db.query(ServiceCategory).all()
+    app_counts = dict(
+        db.query(ServiceApplication.service_category_id, func.count(ServiceApplication.id))
+        .group_by(ServiceApplication.service_category_id).all()
+    )
+    cats = db.query(ServiceCategory).order_by(ServiceCategory.id.asc()).all()
     results = []
     for c in cats:
         results.append({
@@ -30,7 +34,7 @@ def get_categories(db: Session = Depends(get_db)):
             "base_fee": c.base_fee,
             "default_turnaround_days": c.default_turnaround_days,
             "is_active": c.is_active,
-            "applications_count": len(c.applications)
+            "applications_count": app_counts.get(c.id, 0)
         })
     return results
 

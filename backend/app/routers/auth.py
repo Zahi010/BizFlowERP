@@ -4,6 +4,7 @@ from app.database import get_db
 from app.models import User, Role
 from app.schemas import LoginRequest, Token, UserResponse
 from app.auth import verify_password, create_access_token, get_current_user
+from app.config import ENABLE_DEMO_SWITCHING
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -32,7 +33,9 @@ def get_me(current_user: User = Depends(get_current_user)):
 
 @router.get("/demo-users")
 def get_demo_users(db: Session = Depends(get_db)):
-    """Returns demo users for instant 1-click role testing in the prototype UI"""
+    """Returns demo users for instant 1-click role testing in development environments only"""
+    if not ENABLE_DEMO_SWITCHING:
+        return []
     users = db.query(User).all()
     demo_list = []
     for u in users:
@@ -47,6 +50,11 @@ def get_demo_users(db: Session = Depends(get_db)):
 
 @router.post("/switch-demo/{user_id}", response_model=Token)
 def switch_demo_user(user_id: int, db: Session = Depends(get_db)):
+    if not ENABLE_DEMO_SWITCHING:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo user switching is disabled in production environments for security."
+        )
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Demo user not found")

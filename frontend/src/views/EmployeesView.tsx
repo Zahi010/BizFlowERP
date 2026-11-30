@@ -18,6 +18,7 @@ import { employeesApi } from '../services/api';
 import { Employee, Task } from '../types';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
+import { CardSkeleton } from '../components/common/TableSkeleton';
 
 export const EmployeesView: React.FC = () => {
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -25,6 +26,7 @@ export const EmployeesView: React.FC = () => {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [search, setSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('All');
+  const [isLoading, setIsLoading] = useState(true);
 
   // Modals
   const [isEmployeeModalOpen, setIsEmployeeModalOpen] = useState(false);
@@ -62,6 +64,7 @@ export const EmployeesView: React.FC = () => {
 
   const loadData = async () => {
     try {
+      setIsLoading(true);
       const [empRes, roleRes, taskRes] = await Promise.all([
         employeesApi.getEmployees(),
         employeesApi.getRoles(),
@@ -72,6 +75,8 @@ export const EmployeesView: React.FC = () => {
       setTasks(taskRes.data);
     } catch (err) {
       console.error(err);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -212,7 +217,16 @@ export const EmployeesView: React.FC = () => {
 
       {/* Employees Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filteredEmployees.map((emp) => (
+        {isLoading ? (
+          <div className="col-span-full">
+            <CardSkeleton count={6} />
+          </div>
+        ) : filteredEmployees.length === 0 ? (
+          <div className="col-span-full py-12 text-center text-xs text-slate-400 bg-white rounded-xl border border-slate-200">
+            No employees matching criteria.
+          </div>
+        ) : (
+          filteredEmployees.map((emp) => (
           <div
             key={emp.id}
             className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3 hover:border-blue-400 transition-colors"
@@ -261,7 +275,7 @@ export const EmployeesView: React.FC = () => {
               <span>{emp.phone}</span>
             </div>
           </div>
-        ))}
+        )))}
       </div>
 
       {/* Tasks Table */}

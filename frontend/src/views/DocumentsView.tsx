@@ -21,11 +21,13 @@ import { documentsApi, crmApi, servicesApi, downloadFileBlob } from '../services
 import { DocumentItem, Customer, ServiceApplication } from '../types';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
+import { TableSkeleton } from '../components/common/TableSkeleton';
 
 export const DocumentsView: React.FC = () => {
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [applications, setApplications] = useState<ServiceApplication[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   // Filters
   const [search, setSearch] = useState('');
@@ -74,6 +76,7 @@ export const DocumentsView: React.FC = () => {
 
   const loadData = async () => {
     try {
+      setIsLoading(true);
       const [docsRes, custsRes, appsRes] = await Promise.all([
         documentsApi.getDocuments({ expiring_soon_only: expiringOnly }),
         crmApi.getCustomers(),
@@ -84,6 +87,8 @@ export const DocumentsView: React.FC = () => {
       setApplications(appsRes.data);
     } catch (err) {
       console.error(err);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -274,7 +279,9 @@ export const DocumentsView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredDocs.length === 0 ? (
+              {isLoading ? (
+                <TableSkeleton columns={7} rows={6} />
+              ) : filteredDocs.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-slate-400">
                     No documents matching the selected filters.
