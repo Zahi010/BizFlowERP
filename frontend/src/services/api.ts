@@ -91,7 +91,10 @@ export const documentsApi = {
       headers: { 'Content-Type': 'multipart/form-data' },
     }),
   deleteDocument: (id: number) => api.delete(`/api/documents/${id}`),
-  getDownloadUrl: (id: number) => `${API_BASE_URL}/api/documents/${id}/download`,
+  getDownloadUrl: (id: number) => {
+    const token = localStorage.getItem('bizflow_token');
+    return `${API_BASE_URL}/api/documents/${id}/download${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+  },
 };
 
 // Finance
@@ -158,6 +161,33 @@ export const settingsApi = {
 // Search
 export const searchApi = {
   search: (q: string) => api.get('/api/search', { params: { q } }),
+};
+
+export const downloadFileBlob = async (url: string, filename: string) => {
+  try {
+    const token = localStorage.getItem('bizflow_token');
+    const headers: Record<string, string> = {};
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    const res = await fetch(url, { headers });
+    if (!res.ok) {
+      throw new Error(`Download failed with status ${res.status}`);
+    }
+    const blob = await res.blob();
+    const blobUrl = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
+    return true;
+  } catch (err) {
+    console.error('Blob download failed, opening direct URL fallback:', err);
+    window.open(url, '_blank');
+    return false;
+  }
 };
 
 export default api;

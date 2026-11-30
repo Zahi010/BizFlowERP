@@ -17,7 +17,7 @@ import {
   AlertCircle,
   ShieldAlert,
 } from 'lucide-react';
-import { documentsApi, crmApi, servicesApi } from '../services/api';
+import { documentsApi, crmApi, servicesApi, downloadFileBlob } from '../services/api';
 import { DocumentItem, Customer, ServiceApplication } from '../types';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
@@ -322,9 +322,12 @@ export const DocumentsView: React.FC = () => {
                     <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
                       <a
                         href={documentsApi.getDownloadUrl(doc.id)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold transition-colors inline-flex items-center gap-1"
+                        download={doc.file_name}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          downloadFileBlob(documentsApi.getDownloadUrl(doc.id), doc.file_name);
+                        }}
+                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold transition-colors inline-flex items-center gap-1 cursor-pointer"
                         title="Download Document"
                       >
                         <Download className="w-3.5 h-3.5" /> Download

@@ -25,7 +25,7 @@ import {
   Scale,
   PieChart,
 } from 'lucide-react';
-import { financeApi, crmApi, servicesApi } from '../services/api';
+import { financeApi, crmApi, servicesApi, downloadFileBlob } from '../services/api';
 import { Invoice, Quotation, Payment, Expense, Customer, ServiceApplication, ProfitAndLossData } from '../types';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
@@ -585,9 +585,13 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                         <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
                           <a
                             href={financeApi.getInvoicePdfUrl(inv.id)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold transition-colors inline-flex items-center gap-1"
+                            download={`Invoice_${inv.invoice_number.replace(/\//g, '_')}.pdf`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              downloadFileBlob(financeApi.getInvoicePdfUrl(inv.id), `Invoice_${inv.invoice_number.replace(/\//g, '_')}.pdf`);
+                            }}
+                            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold transition-colors inline-flex items-center gap-1 cursor-pointer"
+                            title="Download Invoice PDF"
                           >
                             <Download className="w-3.5 h-3.5" /> PDF
                           </a>
@@ -672,9 +676,13 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                       <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
                         <a
                           href={financeApi.getQuotationPdfUrl(quot.id)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold transition-colors inline-flex items-center gap-1"
+                          download={`Quotation_${quot.quotation_number.replace(/\//g, '_')}.pdf`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            downloadFileBlob(financeApi.getQuotationPdfUrl(quot.id), `Quotation_${quot.quotation_number.replace(/\//g, '_')}.pdf`);
+                          }}
+                          className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold transition-colors inline-flex items-center gap-1 cursor-pointer"
+                          title="Download Proposal PDF"
                         >
                           <Download className="w-3.5 h-3.5" /> Proposal PDF
                         </a>

@@ -17,6 +17,7 @@ from app.schemas import (
     ExpenseCreate, ExpenseResponse
 )
 from app.services.pdf_service import generate_invoice_pdf, generate_quotation_pdf
+from app.config import PDFS_DIR
 from app.auth import get_current_user, require_roles
 
 router = APIRouter(prefix="/api/finance", tags=["Finance"])
@@ -175,14 +176,16 @@ def download_quotation_pdf(quotation_id: int, db: Session = Depends(get_db)):
     if not q:
         raise HTTPException(status_code=404, detail="Quotation not found")
     
+    PDFS_DIR.mkdir(parents=True, exist_ok=True)
     if not q.pdf_path or not os.path.exists(q.pdf_path):
         company_setting = db.query(CompanySetting).first()
         q.pdf_path = generate_quotation_pdf(q, company_setting)
         db.commit()
 
+    safe_num = q.quotation_number.replace('/', '_')
     return FileResponse(
         path=q.pdf_path,
-        filename=f"Quotation_{q.quotation_number}.pdf",
+        filename=f"Quotation_{safe_num}.pdf",
         media_type="application/pdf"
     )
 
@@ -484,14 +487,16 @@ def download_invoice_pdf(invoice_id: int, db: Session = Depends(get_db)):
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
     
+    PDFS_DIR.mkdir(parents=True, exist_ok=True)
     if not inv.pdf_path or not os.path.exists(inv.pdf_path):
         company_setting = db.query(CompanySetting).first()
         inv.pdf_path = generate_invoice_pdf(inv, company_setting)
         db.commit()
 
+    safe_num = inv.invoice_number.replace('/', '_')
     return FileResponse(
         path=inv.pdf_path,
-        filename=f"Invoice_{inv.invoice_number}.pdf",
+        filename=f"Invoice_{safe_num}.pdf",
         media_type="application/pdf"
     )
 

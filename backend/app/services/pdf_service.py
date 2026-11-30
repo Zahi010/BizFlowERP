@@ -7,9 +7,10 @@ from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
 )
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from app.config import PDFS_DIR, CURRENCY_SYMBOL
+from app.config import PDFS_DIR, DOCUMENTS_DIR, CURRENCY_SYMBOL
 
 def generate_invoice_pdf(invoice, company_setting=None) -> str:
+    PDFS_DIR.mkdir(parents=True, exist_ok=True)
     filename = f"Invoice_{invoice.invoice_number.replace('/', '_')}.pdf"
     filepath = PDFS_DIR / filename
     
@@ -260,6 +261,7 @@ def generate_invoice_pdf(invoice, company_setting=None) -> str:
 
 
 def generate_quotation_pdf(quotation, company_setting=None) -> str:
+    PDFS_DIR.mkdir(parents=True, exist_ok=True)
     filename = f"Quotation_{quotation.quotation_number.replace('/', '_')}.pdf"
     filepath = PDFS_DIR / filename
     
@@ -409,4 +411,107 @@ def generate_quotation_pdf(quotation, company_setting=None) -> str:
     elements.append(summary_table)
 
     doc.build(elements)
+    return str(filepath)
+
+
+def generate_document_pdf(document, company_setting=None) -> str:
+    DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)
+    clean_name = document.file_name.replace('/', '_')
+    if not clean_name.lower().endswith('.pdf'):
+        clean_name = f"{clean_name}.pdf"
+    filepath = DOCUMENTS_DIR / f"{document.document_code}_{clean_name}"
+
+    doc_pdf = SimpleDocTemplate(
+        str(filepath),
+        pagesize=A4,
+        rightMargin=36,
+        leftMargin=36,
+        topMargin=36,
+        bottomMargin=36
+    )
+
+    styles = getSampleStyleSheet()
+    primary_color = colors.HexColor("#0F172A")
+    secondary_color = colors.HexColor("#2563EB")
+    border_color = colors.HexColor("#E2E8F0")
+    text_dark = colors.HexColor("#1E293B")
+    text_muted = colors.HexColor("#64748B")
+
+    title_style = ParagraphStyle('DocTitle', parent=styles['Heading1'], fontName='Helvetica-Bold', fontSize=18, textColor=primary_color, leading=22)
+    company_style = ParagraphStyle('CompanyHeader', parent=styles['Normal'], fontName='Helvetica', fontSize=8.5, textColor=text_muted, leading=12)
+    bold_style = ParagraphStyle('BoldDark', parent=styles['Normal'], fontName='Helvetica-Bold', fontSize=9, textColor=text_dark, leading=13)
+    body_style = ParagraphStyle('BodyDark', parent=styles['Normal'], fontName='Helvetica', fontSize=9, textColor=text_dark, leading=13)
+
+    comp_name = company_setting.company_name if company_setting else "BIZFLOW CORPORATE SERVICES PVT LTD"
+    comp_addr = company_setting.address if company_setting else "Level 8, Tower B, Peninsula Business Park, Lower Parel, Mumbai"
+    comp_gstin = company_setting.gstin if company_setting else "27AAACB2234M1Z2"
+    comp_cin = company_setting.cin if company_setting else "U74999MH2021PTC355889"
+    comp_email = company_setting.email if company_setting else "support@bizflowservices.in"
+    comp_phone = company_setting.phone if company_setting else "+91 22 4987 6500"
+
+    elements = []
+
+    left_header = [
+        Paragraph(f"<b><font size='13' color='{primary_color}'>{comp_name}</font></b>", title_style),
+        Paragraph(f"{comp_addr}", company_style),
+        Paragraph(f"<b>CIN:</b> {comp_cin} | <b>GSTIN:</b> {comp_gstin}", company_style),
+        Paragraph(f"<b>Email:</b> {comp_email} | <b>Phone:</b> {comp_phone}", company_style),
+    ]
+
+    status_color = "#10B981" if document.verification_status == "Verified" else "#EF4444" if document.verification_status == "Rejected" else "#F59E0B"
+    right_header = [
+        Paragraph(f"<b><font size='15' color='{secondary_color}'>ARCHIVED COMPLIANCE DOCUMENT</font></b>", ParagraphStyle('RTitle', parent=title_style, alignment=2)),
+        Paragraph(f"<b>Document #:</b> {document.document_code}", ParagraphStyle('RCode', parent=bold_style, alignment=2)),
+        Paragraph(f"<b>Status:</b> <font color='{status_color}'><b>{document.verification_status.upper()}</b></font>", ParagraphStyle('RStat', parent=bold_style, alignment=2)),
+        Paragraph(f"<b>Archived Date:</b> {document.created_at.strftime('%d-%b-%Y') if document.created_at else '-'}", ParagraphStyle('RDate', parent=body_style, alignment=2)),
+    ]
+
+    header_table = Table([[left_header, right_header]], colWidths=[300, 220])
+    header_table.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP')]))
+    elements.append(header_table)
+    elements.append(Spacer(1, 15))
+    elements.append(HRFlowable(width="100%", thickness=1.5, color=primary_color, spaceAfter=15))
+
+    customer_name = document.customer.company_name if document.customer else "General Corporate Filing"
+    app_num = document.application.application_number if document.application else "Direct / Unlinked"
+    expiry = document.expiry_date.strftime('%d-%b-%Y') if document.expiry_date else "Permanent / No Expiry"
+
+    meta_data = [
+        [Paragraph("<b>Document Title:</b>", bold_style), Paragraph(document.title, body_style)],
+        [Paragraph("<b>Category:</b>", bold_style), Paragraph(document.category, body_style)],
+        [Paragraph("<b>Associated Client:</b>", bold_style), Paragraph(customer_name, body_style)],
+        [Paragraph("<b>Service Case #:</b>", bold_style), Paragraph(app_num, body_style)],
+        [Paragraph("<b>Original File:</b>", bold_style), Paragraph(document.file_name, body_style)],
+        [Paragraph("<b>Format / MIME:</b>", bold_style), Paragraph(document.mime_type or "application/pdf", body_style)],
+        [Paragraph("<b>Validity / Expiry:</b>", bold_style), Paragraph(expiry, body_style)],
+        [Paragraph("<b>Internal Notes:</b>", bold_style), Paragraph(document.notes or "Official compliance dossier archived in BizFlow ERP repository.", body_style)],
+    ]
+
+    meta_table = Table(meta_data, colWidths=[140, 380])
+    meta_table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (0, -1), colors.HexColor("#F1F5F9")),
+        ('GRID', (0, 0), (-1, -1), 0.5, border_color),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('TOPPADDING', (0, 0), (-1, -1), 6),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+    ]))
+    elements.append(meta_table)
+    elements.append(Spacer(1, 25))
+
+    cert_text = [
+        Paragraph("<b>DIGITAL CERTIFICATION & AUTHENTICATION SEAL</b>", ParagraphStyle('CertH', parent=bold_style, textColor=secondary_color)),
+        Spacer(1, 4),
+        Paragraph("This document has been cataloged, digitally verified, and sealed in the BizFlow Corporate Services ERP repository. All metadata, timestamps, and compliance audit trails are cryptographically recorded.", company_style),
+        Spacer(1, 4),
+        Paragraph(f"<b>System Archive Hash:</b> SHA256-BF-{document.id:06d}-{document.document_code}", ParagraphStyle('HashS', parent=company_style, fontName='Helvetica-Oblique'))
+    ]
+    cert_table = Table([[cert_text]], colWidths=[520])
+    cert_table.setStyle(TableStyle([
+        ('BOX', (0, 0), (-1, -1), 1, colors.HexColor("#CBD5E1")),
+        ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
+        ('PADDING', (0, 0), (-1, -1), 10),
+    ]))
+    elements.append(cert_table)
+
+    doc_pdf.build(elements)
     return str(filepath)

@@ -11,10 +11,10 @@ try:
 except Exception:
     pass
 
-# Database configuration: defaults to local PostgreSQL, with fallback to SQLite if needed
+# Database configuration: defaults to Supabase Mumbai, India pooler
 raw_db_url = os.getenv(
     "DATABASE_URL",
-    "postgresql+psycopg2://postgres:admin@localhost:5432/bizflow_db"
+    "postgresql://postgres.vqgwjefwzmsriobftujj:Ihaz%2448448448@aws-1-ap-south-1.pooler.supabase.com:6543/postgres?sslmode=require"
 ).strip().strip("'\"")
 
 # Supabase and generic PostgreSQL connection string normalization:

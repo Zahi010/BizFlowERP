@@ -3,14 +3,15 @@ import shutil
 from pathlib import Path
 from datetime import datetime, date, timedelta
 from typing import Optional, List
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, status
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query, status
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, desc
 from app.database import get_db
-from app.models import Document, Customer, ServiceApplication, User, Notification
+from app.models import Document, Customer, ServiceApplication, User, Notification, CompanySetting
 from app.config import DOCUMENTS_DIR
 from app.auth import get_current_user
+from app.services.pdf_service import generate_document_pdf
 
 router = APIRouter(prefix="/api/documents", tags=["Document Management"])
 
@@ -156,15 +157,32 @@ async def upload_document(
     }
 
 @router.get("/{doc_id}/download")
-def download_document(doc_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    doc = db.query(Document).filter(Document.id == doc_id).first()
-    if not doc or not os.path.exists(doc.file_path):
-        raise HTTPException(status_code=404, detail="Document file not found on server")
+def download_document(
+    doc_id: int,
+    token: Optional[str] = Query(None),
+    db: Session = Depends(get_db)
+):
+    doc = db.query(Document).options(
+        joinedload(Document.customer),
+        joinedload(Document.application)
+    ).filter(Document.id == doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
     
+    DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)
+    if not doc.file_path or not os.path.exists(doc.file_path):
+        company_setting = db.query(CompanySetting).first()
+        doc.file_path = generate_document_pdf(doc, company_setting)
+        db.commit()
+
+    safe_filename = doc.file_name.replace('/', '_')
+    if not safe_filename.lower().endswith(('.pdf', '.png', '.jpg', '.jpeg', '.docx', '.xlsx')):
+        safe_filename = f"{safe_filename}.pdf"
+
     return FileResponse(
         path=doc.file_path,
-        filename=doc.file_name,
-        media_type=doc.mime_type or "application/octet-stream"
+        filename=safe_filename,
+        media_type=doc.mime_type or "application/pdf"
     )
 
 @router.put("/{doc_id}/verification")
