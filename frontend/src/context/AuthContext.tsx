@@ -35,11 +35,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await authApi.getMe();
       setUser(res.data);
     } catch (err) {
-      console.error('Error loading current user', err);
-      // If error, check if demo users exist and auto-switch to Super Admin for smooth prototyping
-      if (demoUsers.length > 0) {
-        await switchUser(demoUsers[0].id);
-      }
+      console.warn('Session expired or invalid, please sign in.');
+      localStorage.removeItem('bizflow_token');
+      setToken(null);
+      setUser(null);
     } finally {
       setIsLoading(false);
     }
@@ -47,18 +46,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     fetchDemoUsers();
-  }, []);
-
-  useEffect(() => {
     if (token) {
       refreshUser();
-    } else if (demoUsers.length > 0) {
-      // Auto-login as Super Admin on first launch for preview ease
-      switchUser(demoUsers[0].id);
     } else {
       setIsLoading(false);
     }
-  }, [token, demoUsers.length]);
+  }, []);
 
   const login = async (email: string, password: string) => {
     setIsLoading(true);

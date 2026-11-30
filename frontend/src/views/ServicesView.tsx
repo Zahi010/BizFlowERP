@@ -138,19 +138,24 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
 
   const loadData = async () => {
     try {
-      const [appsRes, catsRes, custsRes, empsRes] = await Promise.all([
+      const results = await Promise.allSettled([
         servicesApi.getApplications({ status_filter: activeTab }),
         servicesApi.getCategories(),
         crmApi.getCustomers(),
         employeesApi.getEmployees(),
       ]);
-      setApplications(appsRes.data);
-      setCategories(catsRes.data);
-      setCustomers(custsRes.data);
-      setEmployees(empsRes.data);
+      const apps = results[0].status === 'fulfilled' ? results[0].value.data : [];
+      const cats = results[1].status === 'fulfilled' ? results[1].value.data : [];
+      const custs = results[2].status === 'fulfilled' ? results[2].value.data : [];
+      const emps = results[3].status === 'fulfilled' ? results[3].value.data : [];
 
-      if (catsRes.data.length > 0 && (!form.service_name || form.service_name === '')) {
-        const cat = catsRes.data[0];
+      setApplications(apps);
+      setCategories(cats);
+      setCustomers(custs);
+      setEmployees(emps);
+
+      if (cats.length > 0 && (!form.service_name || form.service_name === '')) {
+        const cat = cats[0];
         setForm((prev) => ({
           ...prev,
           service_category_id: prev.service_category_id || cat.id,

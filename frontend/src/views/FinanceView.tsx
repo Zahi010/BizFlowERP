@@ -143,7 +143,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
 
   const loadData = async () => {
     try {
-      const [invRes, quotRes, payRes, expRes, custRes, appRes] = await Promise.all([
+      const results = await Promise.allSettled([
         financeApi.getInvoices(),
         financeApi.getQuotations(),
         financeApi.getPayments(),
@@ -151,12 +151,12 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
         crmApi.getCustomers(),
         servicesApi.getApplications(),
       ]);
-      setInvoices(invRes.data);
-      setQuotations(quotRes.data);
-      setPayments(payRes.data);
-      setExpenses(expRes.data);
-      setCustomers(custRes.data);
-      setApplications(appRes.data);
+      if (results[0].status === 'fulfilled') setInvoices(results[0].value.data);
+      if (results[1].status === 'fulfilled') setQuotations(results[1].value.data);
+      if (results[2].status === 'fulfilled') setPayments(results[2].value.data);
+      if (results[3].status === 'fulfilled') setExpenses(results[3].value.data);
+      if (results[4].status === 'fulfilled') setCustomers(results[4].value.data);
+      if (results[5].status === 'fulfilled') setApplications(results[5].value.data);
       await fetchProfitAndLoss(plPeriod);
     } catch (err) {
       console.error(err);

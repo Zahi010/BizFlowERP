@@ -117,18 +117,18 @@ export const CRMView: React.FC<CRMViewProps> = ({
 
   const loadData = async () => {
     try {
-      const [leadsRes, custsRes, followRes, empsRes, catsRes] = await Promise.all([
+      const results = await Promise.allSettled([
         crmApi.getLeads(),
         crmApi.getCustomers(),
         crmApi.getFollowUps(),
         employeesApi.getEmployees(),
         servicesApi.getCategories(),
       ]);
-      setLeads(leadsRes.data);
-      setCustomers(custsRes.data);
-      setFollowups(followRes.data);
-      setEmployees(empsRes.data);
-      setCategories(catsRes.data);
+      if (results[0].status === 'fulfilled') setLeads(results[0].value.data);
+      if (results[1].status === 'fulfilled') setCustomers(results[1].value.data);
+      if (results[2].status === 'fulfilled') setFollowups(results[2].value.data);
+      if (results[3].status === 'fulfilled') setEmployees(results[3].value.data);
+      if (results[4].status === 'fulfilled') setCategories(results[4].value.data);
 
       if (initialCustomerId) {
         openCustomerDetails(initialCustomerId);
