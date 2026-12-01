@@ -12,7 +12,7 @@ from app.schemas import (
     ServiceCategoryCreate, ServiceCategoryResponse,
     ServiceApplicationCreate, ServiceApplicationUpdate, ServiceApplicationResponse
 )
-from app.auth import get_current_user, require_roles, require_roles
+from app.auth import get_current_user, require_roles, require_staff_user
 
 router = APIRouter(prefix="/api/services", tags=["Service Management"])
 
@@ -70,7 +70,7 @@ def get_applications(
     priority: Optional[str] = None,
     assigned_to_id: Optional[int] = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_staff_user)
 ):
     query = db.query(ServiceApplication).options(
         joinedload(ServiceApplication.customer),

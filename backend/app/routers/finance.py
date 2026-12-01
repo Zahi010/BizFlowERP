@@ -19,7 +19,7 @@ from app.schemas import (
 )
 from app.services.pdf_service import generate_invoice_pdf, generate_quotation_pdf
 from app.config import PDFS_DIR
-from app.auth import get_current_user, require_roles, get_current_user_flexible
+from app.auth import get_current_user, require_roles, get_current_user_flexible, require_staff_user
 
 router = APIRouter(prefix="/api/finance", tags=["Finance"])
 
@@ -29,7 +29,7 @@ def get_quotations(
     customer_id: Optional[int] = None,
     status: Optional[str] = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_staff_user)
 ):
     query = db.query(Quotation).options(joinedload(Quotation.customer), joinedload(Quotation.items))
     if customer_id:
@@ -189,7 +189,13 @@ def download_quotation_pdf(
         raise HTTPException(status_code=404, detail="Quotation not found")
 
     user_role = current_user.role.name if current_user.role else "Employee"
-    if user_role not in ["Super Admin", "Administrator", "Manager", "Accountant"]:
+    if user_role == "Client":
+        if not current_user.customer_id or q.customer_id != current_user.customer_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied. You do not have permission to download this quotation."
+            )
+    elif user_role not in ["Super Admin", "Administrator", "Manager", "Accountant"]:
         is_assigned = False
         if q.lead and current_user.employee and q.lead.assigned_to_id == current_user.employee.id:
             is_assigned = True
@@ -303,7 +309,7 @@ def get_invoices(
     customer_id: Optional[int] = None,
     status: Optional[str] = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_staff_user)
 ):
     query = db.query(Invoice).options(
         joinedload(Invoice.customer),
@@ -523,7 +529,13 @@ def download_invoice_pdf(
         raise HTTPException(status_code=404, detail="Invoice not found")
     
     user_role = current_user.role.name if current_user.role else "Employee"
-    if user_role not in ["Super Admin", "Administrator", "Manager", "Accountant"]:
+    if user_role == "Client":
+        if not current_user.customer_id or inv.customer_id != current_user.customer_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied. You do not have permission to download this invoice."
+            )
+    elif user_role not in ["Super Admin", "Administrator", "Manager", "Accountant"]:
         is_assigned = False
         if inv.application and current_user.employee and inv.application.assigned_to_id == current_user.employee.id:
             is_assigned = True
@@ -566,7 +578,7 @@ def get_payments(
     invoice_id: Optional[int] = None,
     customer_id: Optional[int] = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_staff_user)
 ):
     query = db.query(Payment).options(
         joinedload(Payment.customer),
@@ -660,7 +672,7 @@ def record_payment(
 def get_expenses(
     category: Optional[str] = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_staff_user)
 ):
     query = db.query(Expense)
     if category and category != "All":

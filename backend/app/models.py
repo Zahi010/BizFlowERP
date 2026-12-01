@@ -24,6 +24,7 @@ class User(Base):
     hashed_password = Column(String(255), nullable=False)
     full_name = Column(String(100), nullable=False)
     role_id = Column(Integer, ForeignKey("roles.id"), nullable=False)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
     phone = Column(String(20), nullable=True)
     avatar_url = Column(String(255), nullable=True)
     is_active = Column(Boolean, default=True)
@@ -32,6 +33,7 @@ class User(Base):
 
     role = relationship("Role", back_populates="users")
     employee = relationship("Employee", back_populates="user", uselist=False)
+    customer = relationship("Customer", back_populates="users")
     notifications = relationship("Notification", back_populates="user", cascade="all, delete-orphan")
 
 
@@ -91,6 +93,7 @@ class Customer(Base):
     invoices = relationship("Invoice", back_populates="customer", cascade="all, delete-orphan")
     payments = relationship("Payment", back_populates="customer", cascade="all, delete-orphan")
     followups = relationship("FollowUp", back_populates="customer", cascade="all, delete-orphan")
+    users = relationship("User", back_populates="customer")
 
 
 class Lead(Base):

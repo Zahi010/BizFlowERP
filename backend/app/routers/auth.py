@@ -44,7 +44,7 @@ def get_demo_users(db: Session = Depends(get_db)):
             "email": u.email,
             "full_name": u.full_name,
             "role": u.role.name if u.role else "Employee",
-            "department": u.employee.department if u.employee else "General Management"
+            "department": u.employee.department if u.employee else (u.customer.company_name if u.customer else "General Management")
         })
     return demo_list
 

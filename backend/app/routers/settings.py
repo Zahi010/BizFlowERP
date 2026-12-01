@@ -4,9 +4,9 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import CompanySetting, User
 from app.schemas import CompanySettingUpdate, CompanySettingResponse
-from app.auth import get_current_user, require_roles
+from app.auth import get_current_user, require_roles, require_staff_user
 
-router = APIRouter(prefix="/api/settings", tags=["Settings"])
+router = APIRouter(prefix="/api/settings", tags=["Settings"], dependencies=[Depends(require_staff_user)])
 
 @router.get("/company")
 def get_company_setting(db: Session = Depends(get_db)):

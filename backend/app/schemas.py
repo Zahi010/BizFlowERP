@@ -33,6 +33,7 @@ class UserBase(BaseModel):
     phone: Optional[str] = None
     avatar_url: Optional[str] = None
     is_active: bool = True
+    customer_id: Optional[int] = None
 
 class UserCreate(UserBase):
     password: str

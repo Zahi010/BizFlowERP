@@ -6,9 +6,9 @@ from sqlalchemy import desc, func
 from app.database import get_db
 from app.models import Employee, Role, User, Task, ServiceApplication
 from app.schemas import EmployeeCreate, EmployeeUpdate, TaskCreate
-from app.auth import get_current_user, require_roles
+from app.auth import get_current_user, require_roles, require_staff_user
 
-router = APIRouter(prefix="/api/employees", tags=["Employee Management"])
+router = APIRouter(prefix="/api/employees", tags=["Employee Management"], dependencies=[Depends(require_staff_user)])
 
 @router.get("")
 def get_employees(

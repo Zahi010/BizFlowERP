@@ -8,15 +8,15 @@ from app.database import get_db
 from app.models import (
     Customer, Lead, ServiceApplication, Invoice, Payment, Expense, Task, FollowUp, Employee, User
 )
-from app.auth import get_current_user
+from app.auth import get_current_user, require_staff_user
 
-router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
+router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"], dependencies=[Depends(require_staff_user)])
 
 @router.get("/stats")
 def get_dashboard_stats(
     period: Optional[str] = Query("FY2025-26"),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_staff_user)
 ):
     today = date.today()
 

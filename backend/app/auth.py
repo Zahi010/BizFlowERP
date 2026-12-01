@@ -90,3 +90,12 @@ def require_roles(allowed_roles: List[str]):
             )
         return current_user
     return role_checker
+
+def require_staff_user(current_user: User = Depends(get_current_user)) -> User:
+    """Blocks external Client accounts from accessing internal ERP management endpoints."""
+    if current_user.role and current_user.role.name == "Client":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access restricted. Client accounts can only access their dedicated Client Portal (/api/portal/*)."
+        )
+    return current_user

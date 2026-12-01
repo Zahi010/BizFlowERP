@@ -10,9 +10,9 @@ from app.schemas import (
     LeadCreate, LeadUpdate, LeadResponse,
     FollowUpCreate, FollowUpUpdate, FollowUpResponse
 )
-from app.auth import get_current_user, require_roles
+from app.auth import get_current_user, require_roles, require_staff_user
 
-router = APIRouter(prefix="/api/crm", tags=["CRM"])
+router = APIRouter(prefix="/api/crm", tags=["CRM"], dependencies=[Depends(require_staff_user)])
 
 # ----------------- LEADS -----------------
 @router.get("/leads")

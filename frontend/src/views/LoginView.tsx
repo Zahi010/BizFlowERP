@@ -89,32 +89,87 @@ export const LoginView: React.FC = () => {
               <span>{loading ? 'Authenticating...' : 'Sign In to BizFlow'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
+
+            {/* Quick Demo Credentials Autofill */}
+            <div className="pt-2">
+              <div className="text-[10px] text-slate-400 font-medium mb-1.5 flex items-center justify-between">
+                <span>Quick Fill Demo Credentials:</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmail('admin@bizflow.in');
+                    setPassword('admin123');
+                  }}
+                  className="px-2 py-1.5 rounded bg-slate-900/60 hover:bg-slate-700/60 border border-slate-700 text-left text-slate-300 transition-colors flex items-center justify-between"
+                >
+                  <span className="font-semibold text-blue-400">Super Admin</span>
+                  <span className="text-[10px] text-slate-500 font-mono">admin123</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmail('client@nexatech.co.in');
+                    setPassword('client123');
+                  }}
+                  className="px-2 py-1.5 rounded bg-indigo-950/40 hover:bg-indigo-900/50 border border-indigo-700/60 text-left text-slate-300 transition-colors flex items-center justify-between"
+                >
+                  <span className="font-semibold text-indigo-400">Client Portal</span>
+                  <span className="text-[10px] text-indigo-400 font-mono">client123</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmail('accountant@bizflow.in');
+                    setPassword('accountant123');
+                  }}
+                  className="px-2 py-1.5 rounded bg-slate-900/60 hover:bg-slate-700/60 border border-slate-700 text-left text-slate-300 transition-colors flex items-center justify-between"
+                >
+                  <span className="font-semibold text-emerald-400">Accountant</span>
+                  <span className="text-[10px] text-slate-500 font-mono">acct123</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmail('manager@bizflow.in');
+                    setPassword('manager123');
+                  }}
+                  className="px-2 py-1.5 rounded bg-slate-900/60 hover:bg-slate-700/60 border border-slate-700 text-left text-slate-300 transition-colors flex items-center justify-between"
+                >
+                  <span className="font-semibold text-amber-400">Manager</span>
+                  <span className="text-[10px] text-slate-500 font-mono">mgr123</span>
+                </button>
+              </div>
+            </div>
           </form>
 
-          {/* 1-Click Role Switcher for instant evaluator demo access */}
-          <div className="mt-6 pt-6 border-t border-slate-700/80">
-            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
-              <UserCheck className="w-3.5 h-3.5 text-blue-400" /> Instant 1-Click Demo Login
+          {/* 1-Click Role Switcher for instant evaluator demo access (when active) */}
+          {demoUsers.length > 0 && (
+            <div className="mt-6 pt-6 border-t border-slate-700/80">
+              <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
+                <UserCheck className="w-3.5 h-3.5 text-blue-400" /> Instant 1-Click Demo Login
+              </div>
+              <p className="text-[11px] text-slate-500 mb-3">
+                Click any role to log in with pre-configured access rights:
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                {demoUsers.map((du) => (
+                  <button
+                    key={du.id}
+                    type="button"
+                    onClick={() => handleDemoClick(du)}
+                    className="text-left p-2 rounded-lg bg-slate-900/80 hover:bg-slate-700/80 border border-slate-700 transition-colors group"
+                  >
+                    <div className="font-semibold text-slate-200 group-hover:text-blue-400 truncate">
+                      {du.role}
+                    </div>
+                    <div className="text-[10px] text-slate-400 truncate">{du.full_name}</div>
+                  </button>
+                ))}
+              </div>
             </div>
-            <p className="text-[11px] text-slate-500 mb-3">
-              Click any role to log in with pre-configured access rights:
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-              {demoUsers.map((du) => (
-                <button
-                  key={du.id}
-                  type="button"
-                  onClick={() => handleDemoClick(du)}
-                  className="text-left p-2 rounded-lg bg-slate-900/80 hover:bg-slate-700/80 border border-slate-700 transition-colors group"
-                >
-                  <div className="font-semibold text-slate-200 group-hover:text-blue-400 truncate">
-                    {du.role}
-                  </div>
-                  <div className="text-[10px] text-slate-400 truncate">{du.full_name}</div>
-                </button>
-              ))}
-            </div>
-          </div>
+          )}
         </div>
 
         <div className="mt-4 text-center text-[11px] text-slate-500">

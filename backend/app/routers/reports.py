@@ -7,9 +7,9 @@ from app.database import get_db
 from app.models import (
     Customer, Lead, ServiceApplication, Invoice, Payment, Expense, Employee, ServiceCategory, User
 )
-from app.auth import get_current_user
+from app.auth import get_current_user, require_staff_user
 
-router = APIRouter(prefix="/api/reports", tags=["Reports"])
+router = APIRouter(prefix="/api/reports", tags=["Reports"], dependencies=[Depends(require_staff_user)])
 
 @router.get("/analytics")
 def get_reports_analytics(

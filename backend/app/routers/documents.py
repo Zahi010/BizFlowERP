@@ -10,7 +10,7 @@ from sqlalchemy import or_, desc
 from app.database import get_db
 from app.models import Document, Customer, ServiceApplication, User, Notification, CompanySetting
 from app.config import DOCUMENTS_DIR
-from app.auth import get_current_user, get_current_user_flexible
+from app.auth import get_current_user, get_current_user_flexible, require_staff_user
 from app.services.pdf_service import generate_document_pdf
 
 router = APIRouter(prefix="/api/documents", tags=["Document Management"])
@@ -27,7 +27,7 @@ def get_documents(
     application_id: Optional[int] = None,
     expiring_soon_only: Optional[bool] = False,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_staff_user)
 ):
     query = db.query(Document).options(
         joinedload(Document.customer),
@@ -171,8 +171,14 @@ def download_document(
 
     user_role = current_user.role.name if current_user.role else "Employee"
     
+    if user_role == "Client":
+        if not current_user.customer_id or doc.customer_id != current_user.customer_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied. You do not have permission to access this document."
+            )
     # Super Admin, Administrator, Manager, and Accountant have full organizational document access
-    if user_role not in ["Super Admin", "Administrator", "Manager", "Accountant"]:
+    elif user_role not in ["Super Admin", "Administrator", "Manager", "Accountant"]:
         # Case workers (Employee) can access:
         # 1. Documents they personally uploaded
         # 2. Documents linked to an application assigned to them

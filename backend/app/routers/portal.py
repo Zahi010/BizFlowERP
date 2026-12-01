@@ -1,0 +1,461 @@
+import os
+import shutil
+from datetime import datetime, date
+from typing import Optional, List
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form, status
+from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import desc, func
+from app.database import get_db
+from app.models import (
+    Customer, User, ServiceApplication, ServiceCategory, ApplicationStatusHistory,
+    Document, Invoice, Quotation, Payment, Notification
+)
+from app.auth import get_current_user
+from app.config import DOCUMENTS_DIR
+
+router = APIRouter(prefix="/api/portal", tags=["Client Portal"])
+
+def get_effective_customer(current_user: User, db: Session) -> Customer:
+    """
+    Returns the Customer record for the active session:
+    - If user has customer_id, strictly returns that Customer (strict tenant isolation).
+    - If internal Super Admin / Administrator is previewing the portal, defaults to Customer 1.
+    - Otherwise raises 403 Forbidden.
+    """
+    if current_user.customer_id:
+        cust = db.query(Customer).filter(Customer.id == current_user.customer_id).first()
+        if not cust:
+            raise HTTPException(status_code=404, detail="Customer record not found.")
+        return cust
+    if current_user.role and current_user.role.name in ["Super Admin", "Administrator"]:
+        cust = db.query(Customer).order_by(Customer.id).first()
+        if cust:
+            return cust
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Current user is not associated with an active client profile."
+    )
+
+# ---------------------------------------------------------------------------
+# 1. OVERVIEW & METRICS
+# ---------------------------------------------------------------------------
+@router.get("/overview")
+def get_portal_overview(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    customer = get_effective_customer(current_user, db)
+
+    # Applications
+    all_apps = db.query(ServiceApplication).filter(ServiceApplication.customer_id == customer.id).all()
+    active_apps = [a for a in all_apps if a.status not in ["Completed", "Cancelled", "Rejected"]]
+    completed_apps = [a for a in all_apps if a.status == "Completed"]
+
+    # Invoices & Balance Due
+    invoices = db.query(Invoice).filter(Invoice.customer_id == customer.id).all()
+    total_billed = sum(inv.grand_total for inv in invoices)
+    total_paid = sum(inv.paid_amount for inv in invoices)
+    total_due = sum(inv.balance_due for inv in invoices)
+    unpaid_invoices_count = len([inv for inv in invoices if inv.status in ["Unpaid", "Partially Paid", "Overdue"]])
+
+    # Documents
+    docs = db.query(Document).filter(Document.customer_id == customer.id).all()
+    verified_docs = len([d for d in docs if d.verification_status == "Verified"])
+
+    # Recent items
+    recent_apps = db.query(ServiceApplication).options(
+        joinedload(ServiceApplication.category),
+        joinedload(ServiceApplication.assigned_to)
+    ).filter(ServiceApplication.customer_id == customer.id).order_by(desc(ServiceApplication.created_at)).limit(5).all()
+
+    recent_invoices = db.query(Invoice).filter(Invoice.customer_id == customer.id).order_by(desc(Invoice.invoice_date)).limit(5).all()
+    recent_payments = db.query(Payment).options(joinedload(Payment.invoice)).filter(Payment.customer_id == customer.id).order_by(desc(Payment.payment_date)).limit(5).all()
+
+    return {
+        "customer": {
+            "id": customer.id,
+            "customer_code": customer.customer_code,
+            "company_name": customer.company_name,
+            "contact_person": customer.contact_person,
+            "email": customer.email,
+            "phone": customer.phone,
+            "pan_number": customer.pan_number,
+            "gstin": customer.gstin,
+            "address": customer.address,
+            "city": customer.city,
+            "state": customer.state,
+            "pincode": customer.pincode,
+            "customer_type": customer.customer_type
+        },
+        "stats": {
+            "active_applications": len(active_apps),
+            "completed_applications": len(completed_apps),
+            "total_applications": len(all_apps),
+            "total_billed": round(total_billed, 2),
+            "total_paid": round(total_paid, 2),
+            "balance_due": round(total_due, 2),
+            "unpaid_invoices_count": unpaid_invoices_count,
+            "total_documents": len(docs),
+            "verified_documents": verified_docs
+        },
+        "recent_applications": [
+            {
+                "id": a.id,
+                "application_number": a.application_number,
+                "service_name": a.service_name,
+                "category": a.category.name if a.category else "Corporate Compliance",
+                "status": a.status,
+                "priority": a.priority,
+                "submission_date": a.submission_date.isoformat() if a.submission_date else None,
+                "expected_completion_date": a.expected_completion_date.isoformat() if a.expected_completion_date else None,
+                "assigned_consultant": a.assigned_to.full_name if a.assigned_to else "Compliance Desk"
+            } for a in recent_apps
+        ],
+        "recent_invoices": [
+            {
+                "id": inv.id,
+                "invoice_number": inv.invoice_number,
+                "invoice_date": inv.invoice_date.isoformat() if inv.invoice_date else None,
+                "due_date": inv.due_date.isoformat() if inv.due_date else None,
+                "grand_total": inv.grand_total,
+                "balance_due": inv.balance_due,
+                "status": inv.status
+            } for inv in recent_invoices
+        ],
+        "recent_payments": [
+            {
+                "id": p.id,
+                "payment_number": p.payment_number,
+                "invoice_number": p.invoice.invoice_number if p.invoice else "-",
+                "amount": p.amount,
+                "payment_date": p.payment_date.isoformat() if p.payment_date else None,
+                "payment_method": p.payment_method,
+                "transaction_reference": p.transaction_reference
+            } for p in recent_payments
+        ]
+    }
+
+# ---------------------------------------------------------------------------
+# 2. APPLICATIONS & CASE MILESTONE TRACKING
+# ---------------------------------------------------------------------------
+@router.get("/applications")
+def get_portal_applications(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    customer = get_effective_customer(current_user, db)
+
+    apps = db.query(ServiceApplication).options(
+        joinedload(ServiceApplication.category),
+        joinedload(ServiceApplication.assigned_to),
+        joinedload(ServiceApplication.status_history)
+    ).filter(
+        ServiceApplication.customer_id == customer.id
+    ).order_by(desc(ServiceApplication.created_at)).all()
+
+    STAGE_ORDER = [
+        "New",
+        "Documents Pending",
+        "Under Review",
+        "Processing",
+        "Waiting for Approval",
+        "Completed"
+    ]
+
+    results = []
+    for a in apps:
+        current_idx = STAGE_ORDER.index(a.status) if a.status in STAGE_ORDER else 1
+        progress_pct = int(((current_idx + 1) / len(STAGE_ORDER)) * 100) if a.status != "Completed" else 100
+        if a.status in ["Rejected", "Cancelled"]:
+            progress_pct = 0
+
+        history = [
+            {
+                "id": h.id,
+                "from_status": h.from_status,
+                "status": h.to_status,
+                "comments": h.comments,
+                "created_at": h.created_at.isoformat()
+            } for h in sorted(a.status_history, key=lambda x: x.created_at)
+        ]
+
+        results.append({
+            "id": a.id,
+            "application_number": a.application_number,
+            "service_name": a.service_name,
+            "category": a.category.name if a.category else "Corporate Service",
+            "description": a.description,
+            "status": a.status,
+            "progress_percentage": progress_pct,
+            "priority": a.priority,
+            "assigned_consultant": a.assigned_to.full_name if a.assigned_to else "Senior Compliance Officer",
+            "submission_date": a.submission_date.isoformat() if a.submission_date else None,
+            "expected_completion_date": a.expected_completion_date.isoformat() if a.expected_completion_date else None,
+            "government_fees": a.government_fees,
+            "professional_fees": a.professional_fees,
+            "status_history": history
+        })
+    return results
+
+@router.post("/service-requests")
+def create_portal_service_request(
+    service_name: str = Form(...),
+    category_id: int = Form(1),
+    description: Optional[str] = Form(None),
+    priority: str = Form("Medium"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    customer = get_effective_customer(current_user, db)
+
+    count = db.query(ServiceApplication).count() + 1
+    app_num = f"APP-{date.today().year}-{count:04d}"
+
+    cat = db.query(ServiceCategory).filter(ServiceCategory.id == category_id).first()
+    turnaround = cat.default_turnaround_days if cat else 14
+    base_fee = cat.base_fee if cat else 15000
+
+    app = ServiceApplication(
+        application_number=app_num,
+        customer_id=customer.id,
+        service_category_id=category_id,
+        service_name=service_name,
+        description=description or f"Client requested service via Client Portal on {date.today().isoformat()}",
+        submission_date=date.today(),
+        expected_completion_date=date.fromordinal(date.today().toordinal() + turnaround),
+        priority=priority,
+        status="New",
+        government_fees=round(base_fee * 0.3),
+        professional_fees=base_fee,
+        notes="Created via Client Self-Service Portal"
+    )
+    db.add(app)
+    db.commit()
+    db.refresh(app)
+
+    # Initial Status History
+    hist = ApplicationStatusHistory(
+        application_id=app.id,
+        from_status="New",
+        to_status="New",
+        comments="Service application requested by client through self-service portal."
+    )
+    db.add(hist)
+    db.commit()
+
+    return {
+        "message": "Service application request submitted successfully.",
+        "application_number": app.application_number,
+        "service_name": app.service_name,
+        "status": app.status
+    }
+
+# ---------------------------------------------------------------------------
+# 3. DOCUMENTS & SELF-SERVICE UPLOADS
+# ---------------------------------------------------------------------------
+@router.get("/documents")
+def get_portal_documents(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    customer = get_effective_customer(current_user, db)
+
+    docs = db.query(Document).filter(
+        Document.customer_id == customer.id
+    ).order_by(desc(Document.created_at)).all()
+
+    return [
+        {
+            "id": d.id,
+            "document_code": d.document_code,
+            "title": d.title,
+            "file_name": d.file_name,
+            "file_size": d.file_size,
+            "category": d.category,
+            "verification_status": d.verification_status,
+            "verification_notes": d.notes or "",
+            "expiry_date": d.expiry_date.isoformat() if d.expiry_date else None,
+            "application_id": d.application_id,
+            "created_at": d.created_at.isoformat()
+        } for d in docs
+    ]
+
+@router.post("/documents/upload")
+def upload_portal_document(
+    file: UploadFile = File(...),
+    title: str = Form(...),
+    category: str = Form("Other"),
+    application_id: Optional[int] = Form(None),
+    expiry_date: Optional[str] = Form(None),
+    notes: Optional[str] = Form(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    customer = get_effective_customer(current_user, db)
+
+    count = db.query(Document).count() + 1
+    doc_code = f"DOC-{date.today().year}-{count:04d}"
+
+    filename = f"{doc_code}_{file.filename.replace(' ', '_')}"
+    file_path = os.path.join(DOCUMENTS_DIR, filename)
+
+    with open(file_path, "wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+
+    file_size = os.path.getsize(file_path)
+
+    exp_date_obj = None
+    if expiry_date:
+        try:
+            exp_date_obj = datetime.strptime(expiry_date, "%Y-%m-%d").date()
+        except ValueError:
+            pass
+
+    doc = Document(
+        document_code=doc_code,
+        title=title,
+        file_name=file.filename,
+        file_path=file_path,
+        mime_type=file.content_type or "application/octet-stream",
+        file_size=file_size,
+        category=category,
+        customer_id=customer.id,
+        application_id=application_id,
+        uploaded_by_id=current_user.id,
+        verification_status="Uploaded",
+        expiry_date=exp_date_obj,
+        notes=notes or "Uploaded by client through portal. Pending staff verification."
+    )
+    db.add(doc)
+    db.commit()
+    db.refresh(doc)
+
+    return {
+        "message": "Document uploaded successfully to your vault.",
+        "document_code": doc.document_code,
+        "title": doc.title,
+        "verification_status": doc.verification_status
+    }
+
+# ---------------------------------------------------------------------------
+# 4. INVOICES, QUOTATIONS & PAYMENT RECEIPTS
+# ---------------------------------------------------------------------------
+@router.get("/invoices")
+def get_portal_invoices(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    customer = get_effective_customer(current_user, db)
+
+    invoices = db.query(Invoice).options(
+        joinedload(Invoice.items)
+    ).filter(
+        Invoice.customer_id == customer.id
+    ).order_by(desc(Invoice.invoice_date)).all()
+
+    return [
+        {
+            "id": inv.id,
+            "invoice_number": inv.invoice_number,
+            "invoice_date": inv.invoice_date.isoformat() if inv.invoice_date else None,
+            "due_date": inv.due_date.isoformat() if inv.due_date else None,
+            "subtotal": inv.subtotal,
+            "discount_amount": inv.discount_amount,
+            "gst_rate": inv.gst_rate,
+            "gst_amount": inv.gst_amount,
+            "grand_total": inv.grand_total,
+            "paid_amount": inv.paid_amount,
+            "balance_due": inv.balance_due,
+            "status": inv.status,
+            "items_count": len(inv.items),
+            "pdf_available": bool(inv.pdf_path and os.path.exists(inv.pdf_path))
+        } for inv in invoices
+    ]
+
+@router.get("/quotations")
+def get_portal_quotations(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    customer = get_effective_customer(current_user, db)
+
+    quotes = db.query(Quotation).filter(
+        Quotation.customer_id == customer.id
+    ).order_by(desc(Quotation.created_at)).all()
+
+    return [
+        {
+            "id": q.id,
+            "quotation_number": q.quotation_number,
+            "quotation_date": q.quotation_date.isoformat() if q.quotation_date else None,
+            "valid_until": q.valid_until.isoformat() if q.valid_until else None,
+            "subtotal": q.subtotal,
+            "gst_amount": q.gst_amount,
+            "grand_total": q.grand_total,
+            "status": q.status,
+            "notes": q.notes,
+            "pdf_available": bool(q.pdf_path and os.path.exists(q.pdf_path))
+        } for q in quotes
+    ]
+
+@router.get("/payments")
+def get_portal_payments(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    customer = get_effective_customer(current_user, db)
+
+    payments = db.query(Payment).options(
+        joinedload(Payment.invoice)
+    ).filter(
+        Payment.customer_id == customer.id
+    ).order_by(desc(Payment.payment_date)).all()
+
+    return [
+        {
+            "id": p.id,
+            "payment_number": p.payment_number,
+            "invoice_number": p.invoice.invoice_number if p.invoice else "-",
+            "amount": p.amount,
+            "payment_date": p.payment_date.isoformat() if p.payment_date else None,
+            "payment_method": p.payment_method,
+            "transaction_reference": p.transaction_reference,
+            "notes": p.notes
+        } for p in payments
+    ]
+
+@router.post("/payments/submit-utr")
+def submit_payment_utr(
+    invoice_id: int = Form(...),
+    amount: float = Form(...),
+    payment_method: str = Form("Bank Transfer / NEFT"),
+    transaction_reference: str = Form(...),
+    notes: Optional[str] = Form(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    customer = get_effective_customer(current_user, db)
+
+    inv = db.query(Invoice).filter(
+        Invoice.id == invoice_id,
+        Invoice.customer_id == customer.id
+    ).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found or does not belong to your account.")
+
+    # Record notification for the accounting team
+    notif = Notification(
+        user_id=1,  # Super Admin / Accounts
+        title="Client Payment UTR Submitted",
+        message=f"{customer.company_name} submitted UTR reference {transaction_reference} for ₹{amount:,.2f} on Invoice {inv.invoice_number}.",
+        type="Finance",
+        link_url="/finance"
+    )
+    db.add(notif)
+    db.commit()
+
+    return {
+        "message": f"Payment confirmation for ₹{amount:,.2f} submitted successfully! Your compliance accounting officer will verify the transaction UTR.",
+        "invoice_number": inv.invoice_number,
+        "transaction_reference": transaction_reference
+    }

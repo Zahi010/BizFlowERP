@@ -11,6 +11,7 @@ import {
   AlertTriangle,
   Clock,
   ExternalLink,
+  Building2,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { notificationsApi } from '../../services/api';
@@ -31,7 +32,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenSearch,
   onNavigate,
 }) => {
-  const { user, logout, switchUser, demoUsers } = useAuth();
+  const { user, login, logout, switchUser, demoUsers } = useAuth();
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showNotifMenu, setShowNotifMenu] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -154,6 +155,18 @@ export const Header: React.FC<HeaderProps> = ({
           <kbd className="hidden sm:inline-block rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 shadow-xs">
             Ctrl K
           </kbd>
+        </button>
+
+        {/* Quick Switch to Client Portal */}
+        <button
+          onClick={async () => {
+            await login('client@nexatech.co.in', 'client123');
+          }}
+          className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-all shadow-sm"
+          title="Switch to Client Self-Service Portal (NexaTech Solutions)"
+        >
+          <Building2 className="w-3.5 h-3.5" />
+          <span>Switch to Client Portal</span>
         </button>
 
         {/* Notifications Icon & Dropdown */}

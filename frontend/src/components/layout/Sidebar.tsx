@@ -21,6 +21,7 @@ import {
   TrendingUp,
   PhoneCall,
   UserPlus,
+  Building2,
 } from 'lucide-react';
 
 interface SidebarProps {

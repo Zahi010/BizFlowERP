@@ -6,7 +6,7 @@ from app.config import UPLOAD_DIR
 from app.database import Base, engine
 from app.routers import (
     auth, dashboard, crm, services, documents, finance,
-    employees, reports, notifications, settings, search
+    employees, reports, notifications, settings, search, portal
 )
 
 # Ensure all database tables exist
@@ -43,6 +43,7 @@ app.include_router(reports.router)
 app.include_router(notifications.router)
 app.include_router(settings.router)
 app.include_router(search.router)
+app.include_router(portal.router)
 
 @app.get("/api/health")
 def health_check():

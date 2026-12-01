@@ -230,6 +230,32 @@ export const settingsApi = {
   updateCompany: (data: any) => api.put('/api/settings/company', data),
 };
 
+// Client Portal API
+export const portalApi = {
+  getOverview: () => cachedGet('/api/portal/overview'),
+  getApplications: () => cachedGet('/api/portal/applications'),
+  createServiceRequest: (formData: FormData) => {
+    clearApiCache('/api/portal');
+    clearApiCache('/api/services');
+    return api.post('/api/portal/service-requests', formData);
+  },
+  getDocuments: () => cachedGet('/api/portal/documents'),
+  uploadDocument: (formData: FormData) => {
+    clearApiCache('/api/portal');
+    clearApiCache('/api/documents');
+    return api.post('/api/portal/documents/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  getInvoices: () => cachedGet('/api/portal/invoices'),
+  getQuotations: () => cachedGet('/api/portal/quotations'),
+  getPayments: () => cachedGet('/api/portal/payments'),
+  submitPaymentUtr: (formData: FormData) => {
+    clearApiCache('/api/portal');
+    return api.post('/api/portal/payments/submit-utr', formData);
+  },
+};
+
 // Search
 export const searchApi = {
   search: (q: string) => api.get('/api/search', { params: { q } }),

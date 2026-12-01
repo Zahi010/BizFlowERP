@@ -15,6 +15,7 @@ import { ReportsView } from './views/ReportsView';
 import { NotificationsView } from './views/NotificationsView';
 import { SettingsView } from './views/SettingsView';
 import { LoginView } from './views/LoginView';
+import { ClientPortalView } from './views/ClientPortalView';
 
 const MainLayout: React.FC = () => {
   const { user, isLoading } = useAuth();
@@ -48,6 +49,11 @@ const MainLayout: React.FC = () => {
 
   if (!user) {
     return <LoginView />;
+  }
+
+  // Dedicated portal experience for authenticated clients
+  if (user.role?.name === 'Client') {
+    return <ClientPortalView />;
   }
 
   const handleNavigate = (view: string, id?: number) => {
@@ -137,9 +143,8 @@ const MainLayout: React.FC = () => {
 
       {/* Main Content Area */}
       <div
-        className={`flex-1 flex flex-col transition-all duration-300 ease-in-out min-w-0 ${
-          sidebarOpen ? 'lg:pl-64' : 'lg:pl-20'
-        }`}
+        className={`flex-1 flex flex-col transition-all duration-300 ease-in-out min-w-0 ${sidebarOpen ? 'lg:pl-64' : 'lg:pl-20'
+          }`}
       >
         <Header
           sidebarOpen={sidebarOpen}
