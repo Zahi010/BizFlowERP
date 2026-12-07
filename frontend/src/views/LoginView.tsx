@@ -104,7 +104,7 @@ export const LoginView: React.FC = () => {
                   }}
                   className="px-2 py-1.5 rounded bg-slate-900/60 hover:bg-slate-700/60 border border-slate-700 text-left text-slate-300 transition-colors flex items-center justify-between"
                 >
-                  <span className="font-semibold text-blue-400">Super Admin</span>
+                  <span className="font-semibold text-blue-400">Administrator</span>
                   <span className="text-[10px] text-slate-500 font-mono">admin123</span>
                 </button>
                 <button
@@ -121,24 +121,35 @@ export const LoginView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    setEmail('accountant@bizflow.in');
-                    setPassword('accountant123');
+                    setEmail('rahul.v@bizflow.in');
+                    setPassword('admin123');
                   }}
                   className="px-2 py-1.5 rounded bg-slate-900/60 hover:bg-slate-700/60 border border-slate-700 text-left text-slate-300 transition-colors flex items-center justify-between"
                 >
                   <span className="font-semibold text-emerald-400">Accountant</span>
-                  <span className="text-[10px] text-slate-500 font-mono">acct123</span>
+                  <span className="text-[10px] text-slate-500 font-mono">admin123</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => {
-                    setEmail('manager@bizflow.in');
-                    setPassword('manager123');
+                    setEmail('vikram.m@bizflow.in');
+                    setPassword('admin123');
                   }}
                   className="px-2 py-1.5 rounded bg-slate-900/60 hover:bg-slate-700/60 border border-slate-700 text-left text-slate-300 transition-colors flex items-center justify-between"
                 >
                   <span className="font-semibold text-amber-400">Manager</span>
-                  <span className="text-[10px] text-slate-500 font-mono">mgr123</span>
+                  <span className="text-[10px] text-slate-500 font-mono">admin123</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmail('ananya.s@bizflow.in');
+                    setPassword('admin123');
+                  }}
+                  className="px-2 py-1.5 rounded bg-slate-900/60 hover:bg-slate-700/60 border border-slate-700 text-left text-slate-300 transition-colors flex items-center justify-between col-span-2"
+                >
+                  <span className="font-semibold text-cyan-400">Employee</span>
+                  <span className="text-[10px] text-slate-500 font-mono">admin123</span>
                 </button>
               </div>
             </div>

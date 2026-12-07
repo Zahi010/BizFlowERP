@@ -13,14 +13,21 @@ import {
   Calendar,
   Lock,
   UserCheck,
+  Trash2,
+  Ban,
+  CheckCircle2,
 } from 'lucide-react';
 import { employeesApi } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { Employee, Task } from '../types';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
 import { CardSkeleton } from '../components/common/TableSkeleton';
 
 export const EmployeesView: React.FC = () => {
+  const { user } = useAuth();
+  const isAdmin = user?.role?.name === 'Administrator';
+  const canManageEmployees = ['Administrator', 'Manager'].includes(user?.role?.name || '');
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [roles, setRoles] = useState<any[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -145,6 +152,7 @@ export const EmployeesView: React.FC = () => {
             <CheckSquare className="w-4 h-4" />
             <span>Create Task</span>
           </button>
+          {canManageEmployees && (
           <button
             onClick={() => {
               setEmployeeForm({
@@ -164,6 +172,7 @@ export const EmployeesView: React.FC = () => {
             <Plus className="w-4 h-4" />
             <span>Add Employee</span>
           </button>
+          )}
         </div>
       </div>
 
@@ -269,11 +278,57 @@ export const EmployeesView: React.FC = () => {
             </div>
 
             <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-              <span className="flex items-center gap-1">
-                <Mail className="w-3.5 h-3.5 text-slate-400" /> {emp.email}
+              <span className="flex items-center gap-1 truncate">
+                <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" /> {emp.email}
               </span>
               <span>{emp.phone}</span>
             </div>
+
+            {isAdmin && emp.user_id !== user?.id && (
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+                <button
+                  onClick={async () => {
+                    const action = emp.status === 'Frozen' ? 'unfreeze' : 'freeze';
+                    if (!confirm(`Are you sure you want to ${action} ${emp.full_name}?`)) return;
+                    try {
+                      await employeesApi.toggleFreeze(emp.id);
+                      loadData();
+                    } catch (err: any) {
+                      alert(err.response?.data?.detail || `Failed to ${action} staff member`);
+                    }
+                  }}
+                  className={`px-2.5 py-1 rounded text-[11px] font-semibold border transition-colors inline-flex items-center gap-1 ${
+                    emp.status === 'Frozen'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-600 hover:text-white'
+                      : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-600 hover:text-white'
+                  }`}
+                >
+                  {emp.status === 'Frozen' ? (
+                    <>
+                      <CheckCircle2 className="w-3 h-3" /> Unfreeze
+                    </>
+                  ) : (
+                    <>
+                      <Ban className="w-3 h-3" /> Freeze
+                    </>
+                  )}
+                </button>
+                <button
+                  onClick={async () => {
+                    if (!confirm(`Permanently delete ${emp.full_name} and their login account?`)) return;
+                    try {
+                      await employeesApi.deleteEmployee(emp.id);
+                      loadData();
+                    } catch (err: any) {
+                      alert(err.response?.data?.detail || 'Failed to delete staff member');
+                    }
+                  }}
+                  className="px-2.5 py-1 bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-600 hover:text-white rounded text-[11px] font-semibold transition-colors inline-flex items-center gap-1"
+                >
+                  <Trash2 className="w-3 h-3" /> Delete
+                </button>
+              </div>
+            )}
           </div>
         )))}
       </div>
@@ -425,6 +480,37 @@ export const EmployeesView: React.FC = () => {
                 required
                 value={employeeForm.designation}
                 onChange={(e) => setEmployeeForm({ ...employeeForm, designation: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-hidden focus:border-blue-500"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">System Role *</label>
+              <select
+                value={(employeeForm as any).role_id || ''}
+                onChange={(e) => setEmployeeForm({ ...employeeForm, role_id: Number(e.target.value) } as any)}
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-hidden focus:border-blue-500 bg-white"
+              >
+                <option value="">Default (Employee)</option>
+                {roles
+                  .filter((r) => r.name !== 'Client')
+                  .map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Login Password *</label>
+              <input
+                type="text"
+                required
+                value={(employeeForm as any).password ?? 'admin123'}
+                onChange={(e) => setEmployeeForm({ ...employeeForm, password: e.target.value } as any)}
+                placeholder="Initial login password"
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-hidden focus:border-blue-500"
               />
             </div>

@@ -743,7 +743,7 @@ def delete_expense(
 # ----------------- PROFIT & LOSS (INCOME STATEMENT) -----------------
 @router.get("/profit-and-loss")
 def get_profit_and_loss(
-    period: Optional[str] = Query("FY2025-26"),
+    period: Optional[str] = Query("FY2026-27"),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Manager", "Accountant"]))
 ):

@@ -23,6 +23,7 @@ import {
   UserPlus,
   Building2,
 } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 
 interface SidebarProps {
   activeView: string;
@@ -36,6 +37,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   setActiveView,
   isOpen,
 }) => {
+  const { user } = useAuth();
+  const isAccountant = user?.role?.name === 'Accountant';
+  const isEmployee = user?.role?.name === 'Employee';
   const [crmOpen, setCrmOpen] = useState(true);
   const [servicesOpen, setServicesOpen] = useState(true);
   const [financeOpen, setFinanceOpen] = useState(true);
@@ -138,7 +142,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
 
-        {/* 3. Service Management */}
+        {/* 3. Service Management (Hidden for Accountant) */}
+        {!isAccountant && (
         <div>
           <button
             onClick={() => {
@@ -203,6 +208,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           )}
         </div>
+        )}
 
         {/* 4. Document Management */}
         <button
@@ -218,7 +224,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {isOpen && <span>Document Management</span>}
         </button>
 
-        {/* 5. Finance Section */}
+        {/* 5. Finance Section (Hidden for Employee) */}
+        {!isEmployee && (
         <div>
           <button
             onClick={() => {
@@ -293,8 +300,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           )}
         </div>
+        )}
 
-        {/* 6. Employee Management */}
+        {/* 6. Employee Management (Hidden for Accountant and Employee) */}
+        {!isAccountant && !isEmployee && (
         <button
           onClick={() => setActiveView('employees')}
           className={`w-full flex items-center rounded-lg px-3 py-2 text-xs font-medium transition-all ${
@@ -307,6 +316,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <UserCog className="w-4 h-4 shrink-0 mr-3 text-cyan-400" />
           {isOpen && <span>Employee Management</span>}
         </button>
+        )}
 
         {/* 7. Reports */}
         <button
@@ -336,7 +346,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {isOpen && <span>Notifications</span>}
         </button>
 
-        {/* 9. Settings */}
+        {/* 9. Settings (Hidden for Accountant and Employee) */}
+        {!isAccountant && !isEmployee && (
         <button
           onClick={() => setActiveView('settings')}
           className={`w-full flex items-center rounded-lg px-3 py-2 text-xs font-medium transition-all ${
@@ -349,6 +360,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <Settings className="w-4 h-4 shrink-0 mr-3 text-slate-400" />
           {isOpen && <span>Settings</span>}
         </button>
+        )}
       </div>
 
       {/* System Status Pill Footer */}
@@ -358,9 +370,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
             <span className="font-medium text-slate-300">BizFlow Enterprise v1.0</span>
           </div>
-          <p className="mt-0.5 text-[10px] text-slate-500 truncate">
-            PostgreSQL 18 • TRANSMAS Engine
-          </p>
         </div>
       )}
     </aside>

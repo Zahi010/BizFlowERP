@@ -61,6 +61,8 @@ class EmployeeBase(BaseModel):
 
 class EmployeeCreate(EmployeeBase):
     user_id: Optional[int] = None
+    role_id: Optional[int] = None
+    password: Optional[str] = "admin123"
 
 class EmployeeUpdate(BaseModel):
     first_name: Optional[str] = None

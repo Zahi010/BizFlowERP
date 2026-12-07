@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"], dependencies=[De
 
 @router.get("/stats")
 def get_dashboard_stats(
-    period: Optional[str] = Query("FY2025-26"),
+    period: Optional[str] = Query("FY2026-27"),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_staff_user)
 ):

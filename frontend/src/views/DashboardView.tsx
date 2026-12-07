@@ -40,7 +40,7 @@ interface DashboardViewProps {
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [timeFilter, setTimeFilter] = useState('FY2025-26');
+  const [timeFilter, setTimeFilter] = useState('FY2026-27');
 
   const fetchDashboardData = async (filterPeriod?: string) => {
     setLoading(true);
@@ -102,7 +102,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         </div>
         <div className="flex items-center space-x-3">
           <div className="flex items-center space-x-1.5 bg-slate-100 rounded-lg p-1 text-xs">
-            {['This Month', 'Last Quarter', 'FY2025-26', 'FY2026-27'].map((tf) => (
+            {['This Month', 'Last Quarter', 'FY2026-27'].map((tf) => (
               <button
                 key={tf}
                 onClick={() => setTimeFilter(tf)}

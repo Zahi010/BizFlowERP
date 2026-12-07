@@ -246,6 +246,7 @@ export interface Employee {
   joining_date?: string;
   status: string;
   role?: string;
+  role_name?: string;
   active_applications_count?: number;
   assigned_tasks_count?: number;
 }

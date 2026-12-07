@@ -73,6 +73,16 @@ export const ClientPortalView: React.FC = () => {
   });
 
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const formatApiError = (err: any, fallback: string) => {
+    const detail = err?.response?.data?.detail;
+    if (typeof detail === 'string') return detail;
+    if (Array.isArray(detail)) {
+      return detail.map((d: any) => d?.msg || JSON.stringify(d)).join(', ');
+    }
+    return fallback;
+  };
 
   const loadPortalData = async () => {
     try {
@@ -105,6 +115,8 @@ export const ClientPortalView: React.FC = () => {
 
   const handleServiceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       const fd = new FormData();
       fd.append('service_name', serviceForm.service_name);
@@ -119,16 +131,20 @@ export const ClientPortalView: React.FC = () => {
       setTimeout(() => setActionSuccess(null), 5000);
       loadPortalData();
     } catch (err: any) {
-      alert(err.response?.data?.detail || 'Failed to submit service request');
+      alert(formatApiError(err, 'Failed to submit service request'));
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleDocSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!docFile) {
       alert('Please select a file to upload');
       return;
     }
+    setIsSubmitting(true);
     try {
       const fd = new FormData();
       fd.append('file', docFile);
@@ -146,19 +162,22 @@ export const ClientPortalView: React.FC = () => {
       setTimeout(() => setActionSuccess(null), 5000);
       loadPortalData();
     } catch (err: any) {
-      alert(err.response?.data?.detail || 'Failed to upload document');
+      alert(formatApiError(err, 'Failed to upload document'));
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handlePaySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedInvoiceId) return;
+    if (!selectedInvoiceId || isSubmitting) return;
+    setIsSubmitting(true);
     try {
       const fd = new FormData();
       fd.append('invoice_id', selectedInvoiceId.toString());
       fd.append('amount', payForm.amount.toString());
       fd.append('payment_method', payForm.payment_method);
-      fd.append('transaction_reference', payForm.transaction_reference);
+      fd.append('transaction_reference', payForm.transaction_reference.trim());
       if (payForm.notes) fd.append('notes', payForm.notes);
 
       await portalApi.submitPaymentUtr(fd);
@@ -168,7 +187,9 @@ export const ClientPortalView: React.FC = () => {
       setTimeout(() => setActionSuccess(null), 5000);
       loadPortalData();
     } catch (err: any) {
-      alert(err.response?.data?.detail || 'Failed to submit payment UTR');
+      alert(formatApiError(err, 'Failed to submit payment UTR'));
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -1034,9 +1055,10 @@ export const ClientPortalView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg shadow-xs"
+                  disabled={isSubmitting}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold rounded-lg shadow-xs"
                 >
-                  Submit UTR Confirmation
+                  {isSubmitting ? 'Submitting...' : 'Submit UTR Confirmation'}
                 </button>
               </div>
             </form>

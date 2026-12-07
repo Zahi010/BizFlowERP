@@ -16,6 +16,13 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  if (config.data instanceof FormData) {
+    if (typeof (config.headers as any).delete === 'function') {
+      (config.headers as any).delete('Content-Type');
+    } else {
+      delete config.headers['Content-Type'];
+    }
+  }
   return config;
 });
 
@@ -204,6 +211,8 @@ export const employeesApi = {
   getEmployees: (params?: any) => cachedGet('/api/employees', { params }),
   createEmployee: (data: any) => api.post('/api/employees', data),
   updateEmployee: (id: number, data: any) => api.put(`/api/employees/${id}`, data),
+  toggleFreeze: (id: number) => api.post(`/api/employees/${id}/toggle-freeze`),
+  deleteEmployee: (id: number) => api.delete(`/api/employees/${id}`),
   getRoles: () => cachedGet('/api/employees/roles'),
 
   // Tasks
@@ -237,7 +246,9 @@ export const portalApi = {
   createServiceRequest: (formData: FormData) => {
     clearApiCache('/api/portal');
     clearApiCache('/api/services');
-    return api.post('/api/portal/service-requests', formData);
+    return api.post('/api/portal/service-requests', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
   },
   getDocuments: () => cachedGet('/api/portal/documents'),
   uploadDocument: (formData: FormData) => {
@@ -252,7 +263,10 @@ export const portalApi = {
   getPayments: () => cachedGet('/api/portal/payments'),
   submitPaymentUtr: (formData: FormData) => {
     clearApiCache('/api/portal');
-    return api.post('/api/portal/payments/submit-utr', formData);
+    clearApiCache('/api/notifications');
+    return api.post('/api/portal/payments/submit-utr', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
   },
 };
 

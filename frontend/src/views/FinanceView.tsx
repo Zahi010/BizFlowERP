@@ -26,6 +26,7 @@ import {
   PieChart,
 } from 'lucide-react';
 import { financeApi, crmApi, servicesApi, downloadFileBlob } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { Invoice, Quotation, Payment, Expense, Customer, ServiceApplication, ProfitAndLossData } from '../types';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
@@ -40,6 +41,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   initialSubTab = 'invoices',
   initialInvoiceId,
 }) => {
+  const { user } = useAuth();
+  const canDeleteInvoice = ['Super Admin', 'Administrator'].includes(user?.role?.name || '');
   const [activeTab, setActiveTab] = useState<'quotations' | 'invoices' | 'payments' | 'expenses' | 'pl'>(
     initialSubTab
   );
@@ -54,7 +57,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
 
   // Profit & Loss State
   const [plData, setPlData] = useState<ProfitAndLossData | null>(null);
-  const [plPeriod, setPlPeriod] = useState<string>('FY2025-26');
+  const [plPeriod, setPlPeriod] = useState<string>('FY2026-27');
   const [plLoading, setPlLoading] = useState<boolean>(false);
 
   // Search & Filters
@@ -620,6 +623,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                               Pay
                             </button>
                           )}
+                          {canDeleteInvoice && (
                           <button
                             onClick={() => handleDeleteInvoice(inv.id)}
                             className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-slate-100 rounded inline-flex items-center"
@@ -627,6 +631,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -891,7 +896,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               {/* Period Filter Buttons */}
               <div className="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs">
-                {['FY2025-26', 'FY2026-27', 'This Month', 'Last Quarter', 'All Time'].map((p) => (
+                {['FY2026-27', 'This Month', 'Last Quarter', 'All Time'].map((p) => (
                   <button
                     key={p}
                     onClick={() => {

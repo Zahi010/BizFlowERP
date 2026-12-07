@@ -180,8 +180,49 @@ def test_portal():
         assert st == 403, f"IDOR! Client accessed foreign quotation {foreign_quots[0]['id']}: {st}"
         print(f" [PASS] Client blocked from foreign quotation PDF #{foreign_quots[0]['id']} (403 Forbidden)")
 
+    # 13. VERIFY UTR SUBMISSION (OWN INVOICE SUCCEEDS 200, FOREIGN BLOCKED 404)
+    print("\n>>> 13. VERIFYING PAYMENT UTR SUBMISSION...")
+    if invoices:
+        utr_data = urllib.parse.urlencode({
+            "invoice_id": invoices[0]["id"],
+            "amount": max(1.0, float(invoices[0]["balance_due"] or 1000.0)),
+            "payment_method": "UPI / NetBanking",
+            "transaction_reference": "UTR998877665544",
+            "notes": "Automated portal UTR verification test"
+        }).encode("utf-8")
+        req_utr = urllib.request.Request(
+            f"{BASE_URL}/api/portal/payments/submit-utr",
+            data=utr_data,
+            headers={"Authorization": f"Bearer {client_token}", "Content-Type": "application/x-www-form-urlencoded"},
+            method="POST"
+        )
+        with urllib.request.urlopen(req_utr) as resp:
+            utr_res = json.loads(resp.read().decode("utf-8"))
+            assert utr_res["transaction_reference"] == "UTR998877665544"
+            print(f" [PASS] Client submitted UTR on own invoice #{invoices[0]['id']} (200 OK)")
+
+    if foreign_invs:
+        foreign_utr = urllib.parse.urlencode({
+            "invoice_id": foreign_invs[0]["id"],
+            "amount": 500.0,
+            "payment_method": "UPI / NetBanking",
+            "transaction_reference": "UTR000000000001"
+        }).encode("utf-8")
+        req_futr = urllib.request.Request(
+            f"{BASE_URL}/api/portal/payments/submit-utr",
+            data=foreign_utr,
+            headers={"Authorization": f"Bearer {client_token}", "Content-Type": "application/x-www-form-urlencoded"},
+            method="POST"
+        )
+        try:
+            urllib.request.urlopen(req_futr)
+            raise AssertionError("Foreign invoice UTR should have been blocked!")
+        except urllib.error.HTTPError as e:
+            assert e.code == 404, f"Expected 404 for foreign invoice UTR, got {e.code}"
+            print(f" [PASS] Client blocked from submitting UTR on foreign invoice #{foreign_invs[0]['id']} (404 Not Found)")
+
     print("=" * 60)
-    print("ALL 12 CLIENT PORTAL, DOWNLOAD & ISOLATION TESTS PASSED!")
+    print("ALL 13 CLIENT PORTAL, UTR, DOWNLOAD & ISOLATION TESTS PASSED!")
     print("=" * 60)
     return True
 

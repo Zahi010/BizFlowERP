@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import desc, func
 from app.database import get_db
 from app.models import (
-    Customer, User, ServiceApplication, ServiceCategory, ApplicationStatusHistory,
+    Customer, User, Role, ServiceApplication, ServiceCategory, ApplicationStatusHistory,
     Document, Invoice, Quotation, Payment, Notification
 )
 from app.auth import get_current_user
@@ -436,6 +436,12 @@ def submit_payment_utr(
 ):
     customer = get_effective_customer(current_user, db)
 
+    if amount <= 0:
+        raise HTTPException(status_code=400, detail="Payment amount must be greater than zero.")
+    utr_ref = transaction_reference.strip()
+    if not utr_ref:
+        raise HTTPException(status_code=400, detail="Transaction UTR / Reference number is required.")
+
     inv = db.query(Invoice).filter(
         Invoice.id == invoice_id,
         Invoice.customer_id == customer.id
@@ -443,19 +449,24 @@ def submit_payment_utr(
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found or does not belong to your account.")
 
-    # Record notification for the accounting team
-    notif = Notification(
-        user_id=1,  # Super Admin / Accounts
-        title="Client Payment UTR Submitted",
-        message=f"{customer.company_name} submitted UTR reference {transaction_reference} for ₹{amount:,.2f} on Invoice {inv.invoice_number}.",
-        type="Finance",
-        link_url="/finance"
-    )
-    db.add(notif)
+    # Notify accounting and admin users
+    finance_users = db.query(User).join(Role).filter(
+        User.is_active == True,
+        Role.name.in_(["Super Admin", "Administrator", "Accountant"])
+    ).all()
+    recipient_ids = {u.id for u in finance_users} or {1}
+    for uid in recipient_ids:
+        db.add(Notification(
+            user_id=uid,
+            title="Client Payment UTR Submitted",
+            message=f"{customer.company_name} submitted UTR reference {utr_ref} for ₹{amount:,.2f} on Invoice {inv.invoice_number}.",
+            type="Finance",
+            link_url="/finance"
+        ))
     db.commit()
 
     return {
         "message": f"Payment confirmation for ₹{amount:,.2f} submitted successfully! Your compliance accounting officer will verify the transaction UTR.",
         "invoice_number": inv.invoice_number,
-        "transaction_reference": transaction_reference
+        "transaction_reference": utr_ref
     }

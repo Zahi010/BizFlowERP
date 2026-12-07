@@ -4,9 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import desc, func
 from app.database import get_db
-from app.models import Employee, Role, User, Task, ServiceApplication
+from app.models import Employee, Role, User, Task, ServiceApplication, Lead
 from app.schemas import EmployeeCreate, EmployeeUpdate, TaskCreate
-from app.auth import get_current_user, require_roles, require_staff_user
+from app.auth import get_current_user, require_roles, require_staff_user, get_password_hash
 
 router = APIRouter(prefix="/api/employees", tags=["Employee Management"], dependencies=[Depends(require_staff_user)])
 
@@ -70,11 +70,35 @@ def create_employee(emp_in: EmployeeCreate, db: Session = Depends(get_db), curre
     if existing:
         raise HTTPException(status_code=400, detail="Employee with this email already exists")
 
+    user_id = emp_in.user_id
+    if not user_id:
+        existing_user = db.query(User).filter(User.email == emp_in.email).first()
+        if existing_user:
+            raise HTTPException(status_code=400, detail="User account with this email already exists")
+
+        role_id = emp_in.role_id
+        if not role_id:
+            default_role = db.query(Role).filter(Role.name == "Employee").first()
+            role_id = default_role.id if default_role else None
+
+        new_user = User(
+            email=emp_in.email,
+            hashed_password=get_password_hash(emp_in.password or "admin123"),
+            full_name=f"{emp_in.first_name} {emp_in.last_name}".strip(),
+            phone=emp_in.phone,
+            role_id=role_id,
+            is_active=True
+        )
+        db.add(new_user)
+        db.flush()
+        user_id = new_user.id
+
     count = db.query(Employee).count() + 1
     code = f"EMP-{count:03d}"
 
     emp = Employee(
         employee_code=code,
+        user_id=user_id,
         first_name=emp_in.first_name,
         last_name=emp_in.last_name,
         email=emp_in.email,
@@ -89,6 +113,45 @@ def create_employee(emp_in: EmployeeCreate, db: Session = Depends(get_db), curre
     db.refresh(emp)
     return emp
 
+@router.post("/{emp_id}/toggle-freeze")
+def toggle_freeze_employee(emp_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_roles(["Super Admin", "Administrator"]))):
+    emp = db.query(Employee).filter(Employee.id == emp_id).first()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    if emp.user_id == current_user.id:
+        raise HTTPException(status_code=400, detail="You cannot freeze your own account")
+
+    is_currently_frozen = (emp.status == "Frozen" or (emp.user and not emp.user.is_active))
+    new_active = is_currently_frozen
+    emp.status = "Active" if new_active else "Frozen"
+    if emp.user:
+        emp.user.is_active = new_active
+    emp.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(emp)
+    return {"message": f"Staff member {'activated' if new_active else 'frozen'}", "status": emp.status}
+
+@router.delete("/{emp_id}")
+def delete_employee(emp_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_roles(["Super Admin", "Administrator"]))):
+    emp = db.query(Employee).filter(Employee.id == emp_id).first()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    if emp.user_id == current_user.id:
+        raise HTTPException(status_code=400, detail="You cannot delete your own account")
+
+    # Detach foreign key references before deleting
+    db.query(Lead).filter(Lead.assigned_to_id == emp.id).update({"assigned_to_id": None})
+    db.query(ServiceApplication).filter(ServiceApplication.assigned_to_id == emp.id).update({"assigned_to_id": None})
+    db.query(Task).filter(Task.assigned_to_id == emp.id).update({"assigned_to_id": None})
+
+    linked_user = emp.user
+    db.delete(emp)
+    db.flush()
+    if linked_user:
+        db.delete(linked_user)
+    db.commit()
+    return {"message": "Staff member deleted successfully"}
+
 @router.put("/{emp_id}")
 def update_employee(emp_id: int, emp_in: EmployeeUpdate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(["Super Admin", "Administrator"]))):
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
@@ -102,6 +165,45 @@ def update_employee(emp_id: int, emp_in: EmployeeUpdate, db: Session = Depends(g
     db.commit()
     db.refresh(emp)
     return emp
+
+@router.post("/{emp_id}/toggle-freeze")
+def toggle_freeze_employee(emp_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_roles(["Super Admin", "Administrator"]))):
+    emp = db.query(Employee).filter(Employee.id == emp_id).first()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    if emp.user_id == current_user.id:
+        raise HTTPException(status_code=400, detail="You cannot freeze your own account")
+
+    is_currently_frozen = (emp.status == "Frozen" or (emp.user and not emp.user.is_active))
+    new_active = is_currently_frozen
+    emp.status = "Active" if new_active else "Frozen"
+    if emp.user:
+        emp.user.is_active = new_active
+    emp.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(emp)
+    return {"message": f"Staff member {'activated' if new_active else 'frozen'}", "status": emp.status}
+
+@router.delete("/{emp_id}")
+def delete_employee(emp_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_roles(["Super Admin", "Administrator"]))):
+    emp = db.query(Employee).filter(Employee.id == emp_id).first()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    if emp.user_id == current_user.id:
+        raise HTTPException(status_code=400, detail="You cannot delete your own account")
+
+    # Detach foreign key references before deleting
+    db.query(Lead).filter(Lead.assigned_to_id == emp.id).update({"assigned_to_id": None})
+    db.query(ServiceApplication).filter(ServiceApplication.assigned_to_id == emp.id).update({"assigned_to_id": None})
+    db.query(Task).filter(Task.assigned_to_id == emp.id).update({"assigned_to_id": None})
+
+    linked_user = emp.user
+    db.delete(emp)
+    db.flush()
+    if linked_user:
+        db.delete(linked_user)
+    db.commit()
+    return {"message": "Staff member deleted successfully"}
 
 # ----------------- TASKS -----------------
 @router.get("/tasks")
@@ -135,7 +237,7 @@ def get_tasks(
     return results
 
 @router.post("/tasks")
-def create_task(task_in: TaskCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def create_task(task_in: TaskCreate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Manager", "Employee"]))):
     task = Task(**task_in.dict())
     db.add(task)
     db.commit()

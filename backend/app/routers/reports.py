@@ -13,7 +13,7 @@ router = APIRouter(prefix="/api/reports", tags=["Reports"], dependencies=[Depend
 
 @router.get("/analytics")
 def get_reports_analytics(
-    period: Optional[str] = Query("FY2025-26"),
+    period: Optional[str] = Query("FY2026-27"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):

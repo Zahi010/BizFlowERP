@@ -34,7 +34,7 @@ interface ReportsViewProps {
 export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigate }) => {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [period, setPeriod] = useState('FY2025-26');
+  const [period, setPeriod] = useState('FY2026-27');
 
   const fetchAnalytics = async (selectedPeriod?: string) => {
     setLoading(true);
@@ -94,7 +94,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigate }) => {
 
         <div className="flex items-center space-x-3">
           <div className="flex items-center space-x-1 bg-slate-100 rounded-lg p-1 text-xs">
-            {['This Month', 'Last Quarter', 'FY2025-26'].map((p) => (
+            {['This Month', 'Last Quarter', 'FY2026-27'].map((p) => (
               <button
                 key={p}
                 onClick={() => setPeriod(p)}

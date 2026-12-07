@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { servicesApi, crmApi, employeesApi } from '../services/api';
 import { ServiceApplication, ServiceCategory, Customer, Employee } from '../types';
+import { useAuth } from '../context/AuthContext';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
 import { TableSkeleton } from '../components/common/TableSkeleton';
@@ -38,6 +39,8 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
   initialApplicationId,
   onNavigate,
 }) => {
+  const { user } = useAuth();
+  const canDeleteApp = user?.role?.name === 'Administrator';
   const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'completed'>('all');
   const [isLoading, setIsLoading] = useState(true);
   const [applications, setApplications] = useState<ServiceApplication[]>([]);
@@ -468,6 +471,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                       >
                         <Edit2 className="w-3.5 h-3.5" /> Edit
                       </button>
+                      {canDeleteApp && (
                       <button
                         onClick={() => handleDeleteApplication(app.id)}
                         className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-slate-100 rounded"
@@ -475,6 +479,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -567,7 +572,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-hidden focus:border-blue-500 bg-white"
               >
                 <option value="">-- Unassigned --</option>
-                {employees.map((emp) => (
+                {employees.filter((emp) => emp.role === 'Employee').map((emp) => (
                   <option key={emp.id} value={emp.id}>
                     {emp.full_name} ({emp.department})
                   </option>
@@ -845,7 +850,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                 }
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-hidden focus:border-blue-500 bg-white"
               >
-                {employees.map((emp) => (
+                {employees.filter((emp) => emp.role === 'Employee').map((emp) => (
                   <option key={emp.id} value={emp.id}>
                     {emp.full_name} ({emp.department})
                   </option>

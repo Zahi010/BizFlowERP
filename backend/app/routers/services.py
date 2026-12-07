@@ -216,7 +216,7 @@ def get_application_details(app_id: int, db: Session = Depends(get_db), current_
     }
 
 @router.post("/applications")
-def create_application(app_in: ServiceApplicationCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def create_application(app_in: ServiceApplicationCreate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Manager", "Employee"]))):
     year = date.today().year
     
     # Safely determine the next sequential application number
@@ -283,7 +283,7 @@ def create_application(app_in: ServiceApplicationCreate, db: Session = Depends(g
     return app_obj
 
 @router.put("/applications/{app_id}")
-def update_application(app_id: int, app_in: ServiceApplicationUpdate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def update_application(app_id: int, app_in: ServiceApplicationUpdate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Manager", "Employee"]))):
     app_obj = db.query(ServiceApplication).filter(ServiceApplication.id == app_id).first()
     if not app_obj:
         raise HTTPException(status_code=404, detail="Service application not found")
