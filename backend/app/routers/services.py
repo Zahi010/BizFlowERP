@@ -77,6 +77,9 @@ def get_applications(
         joinedload(ServiceApplication.category),
         joinedload(ServiceApplication.assigned_to)
     )
+    if current_user.role and current_user.role.name == "Consultant":
+        emp_id = current_user.employee.id if current_user.employee else -1
+        query = query.filter(ServiceApplication.assigned_to_id == emp_id)
 
     if search:
         search_pattern = f"%{search}%"
@@ -216,7 +219,7 @@ def get_application_details(app_id: int, db: Session = Depends(get_db), current_
     }
 
 @router.post("/applications")
-def create_application(app_in: ServiceApplicationCreate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Manager", "Employee"]))):
+def create_application(app_in: ServiceApplicationCreate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Manager", "Consultant"]))):
     year = date.today().year
     
     # Safely determine the next sequential application number
@@ -283,7 +286,7 @@ def create_application(app_in: ServiceApplicationCreate, db: Session = Depends(g
     return app_obj
 
 @router.put("/applications/{app_id}")
-def update_application(app_id: int, app_in: ServiceApplicationUpdate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Manager", "Employee"]))):
+def update_application(app_id: int, app_in: ServiceApplicationUpdate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Manager", "Consultant"]))):
     app_obj = db.query(ServiceApplication).filter(ServiceApplication.id == app_id).first()
     if not app_obj:
         raise HTTPException(status_code=404, detail="Service application not found")

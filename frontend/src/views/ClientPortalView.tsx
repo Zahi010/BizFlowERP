@@ -23,6 +23,7 @@ import {
   Briefcase,
   ChevronRight,
   HelpCircle,
+  Bell,
 } from 'lucide-react';
 import { portalApi, documentsApi, financeApi, downloadFileBlob } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -30,8 +31,8 @@ import { Badge } from '../components/common/Badge';
 import { TableSkeleton, CardSkeleton } from '../components/common/TableSkeleton';
 
 export const ClientPortalView: React.FC = () => {
-  const { user, login, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState<'overview' | 'applications' | 'documents' | 'invoices' | 'quotations' | 'payments'>('overview');
+  const { user, logout } = useAuth();
+  const [activeTab, setActiveTab] = useState<'overview' | 'applications' | 'documents' | 'invoices' | 'quotations' | 'payments' | 'notifications'>('overview');
   const [isLoading, setIsLoading] = useState(true);
 
   // Portal State
@@ -41,6 +42,8 @@ export const ClientPortalView: React.FC = () => {
   const [invoices, setInvoices] = useState<any[]>([]);
   const [quotations, setQuotations] = useState<any[]>([]);
   const [payments, setPayments] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   // Modals
   const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
@@ -87,13 +90,14 @@ export const ClientPortalView: React.FC = () => {
   const loadPortalData = async () => {
     try {
       setIsLoading(true);
-      const [overRes, appRes, docRes, invRes, quotRes, payRes] = await Promise.allSettled([
+      const [overRes, appRes, docRes, invRes, quotRes, payRes, notifRes] = await Promise.allSettled([
         portalApi.getOverview(),
         portalApi.getApplications(),
         portalApi.getDocuments(),
         portalApi.getInvoices(),
         portalApi.getQuotations(),
         portalApi.getPayments(),
+        portalApi.getNotifications(),
       ]);
 
       if (overRes.status === 'fulfilled') setOverview(overRes.value.data);
@@ -102,6 +106,10 @@ export const ClientPortalView: React.FC = () => {
       if (invRes.status === 'fulfilled') setInvoices(invRes.value.data);
       if (quotRes.status === 'fulfilled') setQuotations(quotRes.value.data);
       if (payRes.status === 'fulfilled') setPayments(payRes.value.data);
+      if (notifRes.status === 'fulfilled') {
+        setNotifications(notifRes.value.data.notifications || []);
+        setUnreadCount(notifRes.value.data.unread_count || 0);
+      }
     } catch (err) {
       console.error('Error loading client portal data', err);
     } finally {
@@ -224,15 +232,6 @@ export const ClientPortalView: React.FC = () => {
               <span className="text-[10px] text-slate-400">{user?.email}</span>
             </div>
             <button
-              onClick={async () => {
-                await login('admin@bizflow.in', 'admin123');
-              }}
-              className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition-colors shadow-xs"
-              title="Switch to Staff ERP"
-            >
-              <span>Back to Staff ERP →</span>
-            </button>
-            <button
               onClick={() => logout()}
               className="inline-flex items-center space-x-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-xs font-medium transition-colors border border-slate-700"
               title="Sign Out"
@@ -301,6 +300,20 @@ export const ClientPortalView: React.FC = () => {
           >
             <DollarSign className="w-3.5 h-3.5" />
             <span>Receipts ({payments.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('notifications')}
+            className={`px-3 py-2 rounded-t-lg font-semibold transition-colors flex items-center space-x-1.5 ${
+              activeTab === 'notifications' ? 'bg-slate-50 text-slate-900' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Bell className="w-3.5 h-3.5" />
+            <span>Notifications</span>
+            {unreadCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                {unreadCount}
+              </span>
+            )}
           </button>
         </div>
       </header>
@@ -829,6 +842,67 @@ export const ClientPortalView: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* ===================== TAB 7: NOTIFICATIONS ===================== */}
+        {activeTab === 'notifications' && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+              <div>
+                <h2 className="font-bold text-sm text-slate-900">Account Notifications</h2>
+                <p className="text-xs text-slate-500">Updates on your service applications, documents, and billing.</p>
+              </div>
+              {unreadCount > 0 && (
+                <button
+                  onClick={async () => {
+                    await portalApi.markAllNotificationsRead();
+                    loadPortalData();
+                  }}
+                  className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-semibold transition-colors"
+                >
+                  Mark All Read
+                </button>
+              )}
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs divide-y divide-slate-100">
+              {notifications.length === 0 ? (
+                <div className="p-12 text-center text-xs text-slate-400">
+                  No notifications yet.
+                </div>
+              ) : (
+                notifications.map((n) => (
+                  <div
+                    key={n.id}
+                    className={`p-4 flex items-start justify-between gap-4 ${!n.is_read ? 'bg-blue-50/40' : ''}`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center space-x-2">
+                        {!n.is_read && <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />}
+                        <span className="text-xs font-bold text-slate-900">{n.title}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">{n.type}</span>
+                      </div>
+                      <p className="text-xs text-slate-600">{n.message}</p>
+                      <p className="text-[10px] text-slate-400">
+                        {n.created_at ? new Date(n.created_at).toLocaleString('en-IN') : ''}
+                      </p>
+                    </div>
+                    {!n.is_read && (
+                      <button
+                        onClick={async () => {
+                          await portalApi.markNotificationRead(n.id);
+                          loadPortalData();
+                        }}
+                        className="px-2.5 py-1 bg-white border border-slate-200 hover:border-blue-500 text-slate-700 hover:text-blue-600 rounded text-[11px] font-semibold shrink-0"
+                      >
+                        Mark Read
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
             </div>
           </div>
         )}

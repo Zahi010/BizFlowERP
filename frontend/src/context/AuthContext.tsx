@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, DemoUser } from '../types';
-import { authApi } from '../services/api';
+import { authApi, clearApiCache } from '../services/api';
 
 interface AuthContextType {
   user: User | null;
@@ -56,6 +56,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (email: string, password: string) => {
     setIsLoading(true);
     try {
+      clearApiCache();
       const res = await authApi.login({ email, password });
       const { access_token, user: loggedUser } = res.data;
       localStorage.setItem('bizflow_token', access_token);
@@ -81,6 +82,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = () => {
     localStorage.removeItem('bizflow_token');
+    clearApiCache();
     setToken(null);
     setUser(null);
   };

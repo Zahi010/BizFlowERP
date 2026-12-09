@@ -39,7 +39,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { user } = useAuth();
   const isAccountant = user?.role?.name === 'Accountant';
-  const isEmployee = user?.role?.name === 'Employee';
+  const isEmployee = user?.role?.name === 'Consultant';
   const [crmOpen, setCrmOpen] = useState(true);
   const [servicesOpen, setServicesOpen] = useState(true);
   const [financeOpen, setFinanceOpen] = useState(true);
@@ -224,8 +224,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {isOpen && <span>Document Management</span>}
         </button>
 
-        {/* 5. Finance Section (Hidden for Employee) */}
-        {!isEmployee && (
+        {/* 5. Finance Section */}
         <div>
           <button
             onClick={() => {
@@ -277,6 +276,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <DollarSign className="w-3 h-3 mr-2 text-emerald-400" /> Payments
               </button>
+              {!isEmployee && (
+              <>
               <button
                 onClick={() => setActiveView('finance_expenses')}
                 className={`w-full flex items-center rounded-md px-2.5 py-1.5 text-xs transition-colors ${
@@ -297,10 +298,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <TrendingUp className="w-3 h-3 mr-2 text-emerald-400" /> Profit &amp; Loss
               </button>
+              </>
+              )}
             </div>
           )}
         </div>
-        )}
 
         {/* 6. Employee Management (Hidden for Accountant and Employee) */}
         {!isAccountant && !isEmployee && (

@@ -3,13 +3,15 @@ from sqlalchemy.orm import Session
 from sqlalchemy import or_
 from app.database import get_db
 from app.models import Customer, Lead, ServiceApplication, Invoice, User
-from app.auth import get_current_user
+from app.auth import get_current_user, require_staff_user
 
-router = APIRouter(prefix="/api/search", tags=["Global Search"])
+router = APIRouter(prefix="/api/search", tags=["Global Search"], dependencies=[Depends(require_staff_user)])
 
 @router.get("")
 def global_search(q: str = Query(..., min_length=1), db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     pattern = f"%{q}%"
+    is_consultant = bool(current_user.role and current_user.role.name == "Consultant")
+    emp_id = (current_user.employee.id if current_user.employee else -1) if is_consultant else None
     results = {
         "customers": [],
         "leads": [],
@@ -18,7 +20,7 @@ def global_search(q: str = Query(..., min_length=1), db: Session = Depends(get_d
     }
 
     # Customers
-    custs = db.query(Customer).filter(
+    cust_q = db.query(Customer).filter(
         or_(
             Customer.company_name.ilike(pattern),
             Customer.contact_person.ilike(pattern),
@@ -26,7 +28,12 @@ def global_search(q: str = Query(..., min_length=1), db: Session = Depends(get_d
             Customer.email.ilike(pattern),
             Customer.phone.ilike(pattern)
         )
-    ).limit(5).all()
+    )
+    if is_consultant:
+        app_cust_ids = db.query(ServiceApplication.customer_id).filter(ServiceApplication.assigned_to_id == emp_id)
+        lead_cust_ids = db.query(Lead.converted_customer_id).filter(Lead.assigned_to_id == emp_id, Lead.converted_customer_id.isnot(None))
+        cust_q = cust_q.filter(or_(Customer.id.in_(app_cust_ids), Customer.id.in_(lead_cust_ids)))
+    custs = cust_q.limit(5).all()
     for c in custs:
         results["customers"].append({
             "id": c.id,
@@ -36,14 +43,17 @@ def global_search(q: str = Query(..., min_length=1), db: Session = Depends(get_d
         })
 
     # Leads
-    leads = db.query(Lead).filter(
+    lead_q = db.query(Lead).filter(
         or_(
             Lead.contact_name.ilike(pattern),
             Lead.company_name.ilike(pattern),
             Lead.lead_code.ilike(pattern),
             Lead.service_interest.ilike(pattern)
         )
-    ).limit(5).all()
+    )
+    if is_consultant:
+        lead_q = lead_q.filter(Lead.assigned_to_id == emp_id)
+    leads = lead_q.limit(5).all()
     for l in leads:
         results["leads"].append({
             "id": l.id,
@@ -53,12 +63,15 @@ def global_search(q: str = Query(..., min_length=1), db: Session = Depends(get_d
         })
 
     # Service Applications
-    apps = db.query(ServiceApplication).filter(
+    app_q = db.query(ServiceApplication).filter(
         or_(
             ServiceApplication.application_number.ilike(pattern),
             ServiceApplication.service_name.ilike(pattern)
         )
-    ).limit(5).all()
+    )
+    if is_consultant:
+        app_q = app_q.filter(ServiceApplication.assigned_to_id == emp_id)
+    apps = app_q.limit(5).all()
     for a in apps:
         results["applications"].append({
             "id": a.id,
@@ -68,9 +81,13 @@ def global_search(q: str = Query(..., min_length=1), db: Session = Depends(get_d
         })
 
     # Invoices
-    invs = db.query(Invoice).filter(
+    inv_q = db.query(Invoice).filter(
         Invoice.invoice_number.ilike(pattern)
-    ).limit(5).all()
+    )
+    if is_consultant:
+        assigned_app_ids = db.query(ServiceApplication.id).filter(ServiceApplication.assigned_to_id == emp_id)
+        inv_q = inv_q.filter(Invoice.application_id.in_(assigned_app_ids))
+    invs = inv_q.limit(5).all()
     for inv in invs:
         results["invoices"].append({
             "id": inv.id,

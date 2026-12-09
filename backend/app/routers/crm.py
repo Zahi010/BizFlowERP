@@ -24,6 +24,9 @@ def get_leads(
     current_user: User = Depends(get_current_user)
 ):
     query = db.query(Lead).options(joinedload(Lead.assigned_to))
+    if current_user.role and current_user.role.name == "Consultant":
+        emp_id = current_user.employee.id if current_user.employee else -1
+        query = query.filter(Lead.assigned_to_id == emp_id)
     if search:
         search_filter = f"%{search}%"
         query = query.filter(
@@ -64,7 +67,7 @@ def get_leads(
     return results
 
 @router.post("/leads")
-def create_lead(lead_in: LeadCreate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Employee']))):
+def create_lead(lead_in: LeadCreate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Consultant']))):
     count = db.query(Lead).count() + 1
     lead_code = f"LEAD-{count:04d}"
     lead = Lead(
@@ -100,7 +103,7 @@ def create_lead(lead_in: LeadCreate, db: Session = Depends(get_db), current_user
     return lead
 
 @router.put("/leads/{lead_id}")
-def update_lead(lead_id: int, lead_in: LeadUpdate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Employee']))):
+def update_lead(lead_id: int, lead_in: LeadUpdate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Consultant']))):
     lead = db.query(Lead).filter(Lead.id == lead_id).first()
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
@@ -114,7 +117,7 @@ def update_lead(lead_id: int, lead_in: LeadUpdate, db: Session = Depends(get_db)
     return lead
 
 @router.delete("/leads/{lead_id}")
-def delete_lead(lead_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Employee']))):
+def delete_lead(lead_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Consultant']))):
     lead = db.query(Lead).filter(Lead.id == lead_id).first()
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
@@ -123,7 +126,7 @@ def delete_lead(lead_id: int, db: Session = Depends(get_db), current_user: User 
     return {"message": "Lead deleted successfully"}
 
 @router.post("/leads/{lead_id}/convert")
-def convert_lead_to_customer(lead_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Employee']))):
+def convert_lead_to_customer(lead_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Consultant']))):
     lead = db.query(Lead).filter(Lead.id == lead_id).first()
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
@@ -173,6 +176,11 @@ def get_customers(
     current_user: User = Depends(get_current_user)
 ):
     query = db.query(Customer)
+    if current_user.role and current_user.role.name == "Consultant":
+        emp_id = current_user.employee.id if current_user.employee else -1
+        app_cust_ids = db.query(ServiceApplication.customer_id).filter(ServiceApplication.assigned_to_id == emp_id)
+        lead_cust_ids = db.query(Lead.converted_customer_id).filter(Lead.assigned_to_id == emp_id, Lead.converted_customer_id.isnot(None))
+        query = query.filter(or_(Customer.id.in_(app_cust_ids), Customer.id.in_(lead_cust_ids)))
     if search:
         search_filter = f"%{search}%"
         query = query.filter(
@@ -310,7 +318,7 @@ def get_customer_details(customer_id: int, db: Session = Depends(get_db), curren
     }
 
 @router.post("/customers")
-def create_customer(c_in: CustomerCreate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Employee']))):
+def create_customer(c_in: CustomerCreate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Consultant']))):
     count = db.query(Customer).count() + 1
     customer_code = f"CUST-{count:04d}"
     customer = Customer(
@@ -323,7 +331,7 @@ def create_customer(c_in: CustomerCreate, db: Session = Depends(get_db), current
     return customer
 
 @router.put("/customers/{customer_id}")
-def update_customer(customer_id: int, c_in: CustomerUpdate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Employee']))):
+def update_customer(customer_id: int, c_in: CustomerUpdate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Consultant']))):
     c = db.query(Customer).filter(Customer.id == customer_id).first()
     if not c:
         raise HTTPException(status_code=404, detail="Customer not found")
@@ -378,6 +386,9 @@ def get_followups(
         joinedload(FollowUp.lead),
         joinedload(FollowUp.assigned_to)
     )
+    if current_user.role and current_user.role.name == "Consultant":
+        emp_id = current_user.employee.id if current_user.employee else -1
+        query = query.filter(FollowUp.assigned_to_id == emp_id)
     if is_completed is not None:
         query = query.filter(FollowUp.is_completed == is_completed)
     
@@ -403,7 +414,7 @@ def get_followups(
     return results
 
 @router.post("/followups")
-def create_followup(f_in: FollowUpCreate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Employee']))):
+def create_followup(f_in: FollowUpCreate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Consultant']))):
     followup = FollowUp(**f_in.dict())
     db.add(followup)
     db.commit()
@@ -411,7 +422,7 @@ def create_followup(f_in: FollowUpCreate, db: Session = Depends(get_db), current
     return followup
 
 @router.put("/followups/{followup_id}")
-def update_followup(followup_id: int, f_in: FollowUpUpdate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Employee']))):
+def update_followup(followup_id: int, f_in: FollowUpUpdate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Consultant']))):
     f = db.query(FollowUp).filter(FollowUp.id == followup_id).first()
     if not f:
         raise HTTPException(status_code=404, detail="Follow-up not found")
@@ -428,7 +439,7 @@ def update_followup(followup_id: int, f_in: FollowUpUpdate, db: Session = Depend
     return f
 
 @router.post("/followups/{followup_id}/toggle-complete")
-def toggle_followup(followup_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Employee']))):
+def toggle_followup(followup_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Consultant']))):
     f = db.query(FollowUp).filter(FollowUp.id == followup_id).first()
     if not f:
         raise HTTPException(status_code=404, detail="Follow-up not found")
@@ -439,7 +450,7 @@ def toggle_followup(followup_id: int, db: Session = Depends(get_db), current_use
     return {"message": "Follow-up status toggled", "is_completed": f.is_completed}
 
 @router.delete("/followups/{followup_id}")
-def delete_followup(followup_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Employee']))):
+def delete_followup(followup_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_roles(['Super Admin','Administrator','Manager','Consultant']))):
     f = db.query(FollowUp).filter(FollowUp.id == followup_id).first()
     if not f:
         raise HTTPException(status_code=404, detail="Follow-up not found")

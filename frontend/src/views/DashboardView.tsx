@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useAuth } from '../context/AuthContext';
 import {
   Users,
   UserPlus,
@@ -38,6 +39,8 @@ interface DashboardViewProps {
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
+  const { user } = useAuth();
+  const isConsultant = user?.role?.name === 'Consultant';
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [timeFilter, setTimeFilter] = useState('FY2026-27');
@@ -106,11 +109,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               <button
                 key={tf}
                 onClick={() => setTimeFilter(tf)}
-                className={`px-3 py-1 rounded-md font-medium transition-colors ${
-                  timeFilter === tf
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                className={`px-3 py-1 rounded-md font-medium transition-colors ${timeFilter === tf
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+                  }`}
               >
                 {tf}
               </button>
@@ -251,7 +253,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             <div>
               <h3 className="text-sm font-bold text-slate-900">Financial Performance Overview</h3>
               <p className="text-xs text-slate-500">
-                Monthly revenue collections vs operating expenses (INR)
+                {isConsultant ? 'Monthly revenue collections from assigned cases (INR)' : 'Monthly revenue collections vs operating expenses (INR)'}
               </p>
             </div>
             <div className="flex items-center space-x-4 text-xs">
@@ -259,10 +261,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 <span className="w-3 h-3 rounded-full bg-blue-600" />
                 <span className="text-slate-600">Collections</span>
               </span>
+              {!isConsultant && (
               <span className="flex items-center space-x-1.5">
                 <span className="w-3 h-3 rounded-full bg-slate-300" />
                 <span className="text-slate-600">Expenses</span>
               </span>
+              )}
             </div>
           </div>
 
@@ -306,6 +310,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   fillOpacity={1}
                   fill="url(#colorRev)"
                 />
+                {!isConsultant && (
                 <Area
                   type="monotone"
                   dataKey="expenses"
@@ -315,6 +320,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   fillOpacity={1}
                   fill="url(#colorExp)"
                 />
+                )}
               </AreaChart>
             </ResponsiveContainer>
           </div>

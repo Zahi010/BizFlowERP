@@ -88,6 +88,7 @@ api.interceptors.response.use(
       if (url.includes('/api/services')) clearApiCache('/api/services');
       if (url.includes('/api/documents')) clearApiCache('/api/documents');
       if (url.includes('/api/employees')) clearApiCache('/api/employees');
+      if (url.includes('/api/notifications')) clearApiCache('/api/notifications');
       clearApiCache('/api/dashboard');
       clearApiCache('/api/reports');
     }
@@ -267,6 +268,15 @@ export const portalApi = {
     return api.post('/api/portal/payments/submit-utr', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
+  },
+  getNotifications: () => cachedGet('/api/portal/notifications'),
+  markNotificationRead: (id: number) => {
+    clearApiCache('/api/portal/notifications');
+    return api.put(`/api/portal/notifications/${id}/read`);
+  },
+  markAllNotificationsRead: () => {
+    clearApiCache('/api/portal/notifications');
+    return api.post('/api/portal/notifications/mark-all-read');
   },
 };
 

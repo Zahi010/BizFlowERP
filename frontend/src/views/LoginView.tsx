@@ -148,7 +148,7 @@ export const LoginView: React.FC = () => {
                   }}
                   className="px-2 py-1.5 rounded bg-slate-900/60 hover:bg-slate-700/60 border border-slate-700 text-left text-slate-300 transition-colors flex items-center justify-between col-span-2"
                 >
-                  <span className="font-semibold text-cyan-400">Employee</span>
+                  <span className="font-semibold text-cyan-400">Consultant</span>
                   <span className="text-[10px] text-slate-500 font-mono">admin123</span>
                 </button>
               </div>

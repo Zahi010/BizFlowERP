@@ -105,7 +105,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
   const openCreateModal = () => {
     const defaultCat = categories[0];
     const defaultCust = customers[0];
-    const defaultEmp = employees[0];
+    const defaultEmp = employees.find((e) => e.role === 'Consultant') || employees[0];
     setForm({
       customer_id: defaultCust?.id || 1,
       service_category_id: defaultCat?.id || 1,
@@ -256,7 +256,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
     setEditingAppId(app.id);
     setEditForm({
       service_name: app.service_name,
-      assigned_to_id: app.assigned_to_id || (employees[0]?.id || 1),
+      assigned_to_id: app.assigned_to_id || (employees.find((e) => e.role === 'Consultant')?.id || employees[0]?.id || 1),
       expected_completion_date: app.expected_completion_date || '',
       priority: app.priority,
       government_fees: app.government_fees || 0,
@@ -572,7 +572,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-hidden focus:border-blue-500 bg-white"
               >
                 <option value="">-- Unassigned --</option>
-                {employees.filter((emp) => emp.role === 'Employee').map((emp) => (
+                {employees.filter((emp) => emp.role === 'Consultant').map((emp) => (
                   <option key={emp.id} value={emp.id}>
                     {emp.full_name} ({emp.department})
                   </option>
@@ -850,7 +850,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                 }
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-hidden focus:border-blue-500 bg-white"
               >
-                {employees.filter((emp) => emp.role === 'Employee').map((emp) => (
+                {employees.filter((emp) => emp.role === 'Consultant').map((emp) => (
                   <option key={emp.id} value={emp.id}>
                     {emp.full_name} ({emp.department})
                   </option>

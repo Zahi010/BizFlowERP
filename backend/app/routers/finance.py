@@ -9,7 +9,7 @@ from sqlalchemy import or_, desc, func
 from app.database import get_db
 from app.models import (
     Quotation, QuotationItem, Invoice, InvoiceItem, Payment, Expense,
-    Customer, ServiceApplication, ServiceCategory, CompanySetting, User
+    Customer, ServiceApplication, ServiceCategory, CompanySetting, User, Lead
 )
 from app.schemas import (
     QuotationCreate, QuotationResponse,
@@ -32,6 +32,10 @@ def get_quotations(
     current_user: User = Depends(require_staff_user)
 ):
     query = db.query(Quotation).options(joinedload(Quotation.customer), joinedload(Quotation.items))
+    if current_user.role and current_user.role.name == "Consultant":
+        emp_id = current_user.employee.id if current_user.employee else -1
+        assigned_lead_ids = db.query(Lead.id).filter(Lead.assigned_to_id == emp_id)
+        query = query.filter(Quotation.lead_id.in_(assigned_lead_ids))
     if customer_id:
         query = query.filter(Quotation.customer_id == customer_id)
     if status and status != "All":
@@ -188,7 +192,7 @@ def download_quotation_pdf(
     if not q:
         raise HTTPException(status_code=404, detail="Quotation not found")
 
-    user_role = current_user.role.name if current_user.role else "Employee"
+    user_role = current_user.role.name if current_user.role else "Consultant"
     if user_role == "Client":
         if not current_user.customer_id or q.customer_id != current_user.customer_id:
             raise HTTPException(
@@ -316,6 +320,10 @@ def get_invoices(
         joinedload(Invoice.application),
         joinedload(Invoice.items)
     )
+    if current_user.role and current_user.role.name == "Consultant":
+        emp_id = current_user.employee.id if current_user.employee else -1
+        assigned_app_ids = db.query(ServiceApplication.id).filter(ServiceApplication.assigned_to_id == emp_id)
+        query = query.filter(Invoice.application_id.in_(assigned_app_ids))
     if search:
         search_filter = f"%{search}%"
         query = query.join(Customer).filter(
@@ -528,7 +536,7 @@ def download_invoice_pdf(
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
     
-    user_role = current_user.role.name if current_user.role else "Employee"
+    user_role = current_user.role.name if current_user.role else "Consultant"
     if user_role == "Client":
         if not current_user.customer_id or inv.customer_id != current_user.customer_id:
             raise HTTPException(
@@ -584,6 +592,11 @@ def get_payments(
         joinedload(Payment.customer),
         joinedload(Payment.invoice)
     )
+    if current_user.role and current_user.role.name == "Consultant":
+        emp_id = current_user.employee.id if current_user.employee else -1
+        assigned_app_ids = db.query(ServiceApplication.id).filter(ServiceApplication.assigned_to_id == emp_id)
+        assigned_inv_ids = db.query(Invoice.id).filter(Invoice.application_id.in_(assigned_app_ids))
+        query = query.filter(Payment.invoice_id.in_(assigned_inv_ids))
     if invoice_id:
         query = query.filter(Payment.invoice_id == invoice_id)
     if customer_id:

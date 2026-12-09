@@ -53,7 +53,7 @@ def get_employees(
             "designation": emp.designation,
             "joining_date": emp.joining_date.isoformat() if emp.joining_date else None,
             "status": emp.status,
-            "role": emp.user.role.name if emp.user and emp.user.role else "Employee",
+            "role": emp.user.role.name if emp.user and emp.user.role else "Consultant",
             "active_applications_count": app_counts.get(emp.id, 0),
             "assigned_tasks_count": task_counts.get(emp.id, 0)
         })
@@ -78,7 +78,7 @@ def create_employee(emp_in: EmployeeCreate, db: Session = Depends(get_db), curre
 
         role_id = emp_in.role_id
         if not role_id:
-            default_role = db.query(Role).filter(Role.name == "Employee").first()
+            default_role = db.query(Role).filter(Role.name == "Consultant").first()
             role_id = default_role.id if default_role else None
 
         new_user = User(
@@ -237,7 +237,7 @@ def get_tasks(
     return results
 
 @router.post("/tasks")
-def create_task(task_in: TaskCreate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Manager", "Employee"]))):
+def create_task(task_in: TaskCreate, db: Session = Depends(get_db), current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Manager", "Consultant"]))):
     task = Task(**task_in.dict())
     db.add(task)
     db.commit()

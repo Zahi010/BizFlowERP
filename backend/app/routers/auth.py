@@ -20,7 +20,7 @@ def login(credentials: LoginRequest, db: Session = Depends(get_db)):
     if not user.is_active:
         raise HTTPException(status_code=400, detail="User account is inactive")
     
-    access_token = create_access_token(data={"sub": str(user.id), "email": user.email, "role": user.role.name if user.role else "Employee"})
+    access_token = create_access_token(data={"sub": str(user.id), "email": user.email, "role": user.role.name if user.role else "Consultant"})
     return {
         "access_token": access_token,
         "token_type": "bearer",
@@ -43,7 +43,7 @@ def get_demo_users(db: Session = Depends(get_db)):
             "id": u.id,
             "email": u.email,
             "full_name": u.full_name,
-            "role": u.role.name if u.role else "Employee",
+            "role": u.role.name if u.role else "Consultant",
             "department": u.employee.department if u.employee else (u.customer.company_name if u.customer else "General Management")
         })
     return demo_list
@@ -58,7 +58,7 @@ def switch_demo_user(user_id: int, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Demo user not found")
-    access_token = create_access_token(data={"sub": str(user.id), "email": user.email, "role": user.role.name if user.role else "Employee"})
+    access_token = create_access_token(data={"sub": str(user.id), "email": user.email, "role": user.role.name if user.role else "Consultant"})
     return {
         "access_token": access_token,
         "token_type": "bearer",

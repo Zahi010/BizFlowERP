@@ -352,7 +352,7 @@ export const CRMView: React.FC<CRMViewProps> = ({
                   source: 'Website',
                   estimated_value: 25000,
                   status: 'New',
-                  assigned_to_id: employees[0]?.id || 1,
+                  assigned_to_id: employees.find((e) => e.role === 'Consultant')?.id || employees[0]?.id || 1,
                   notes: '',
                 });
                 setIsLeadModalOpen(true);
@@ -999,7 +999,7 @@ export const CRMView: React.FC<CRMViewProps> = ({
                 }
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-hidden focus:border-blue-500 bg-white"
               >
-                {employees.filter((emp) => emp.role === 'Employee').map((emp) => (
+                {employees.filter((emp) => emp.role === 'Consultant').map((emp) => (
                   <option key={emp.id} value={emp.id}>
                     {emp.full_name} ({emp.department})
                   </option>
@@ -1269,7 +1269,7 @@ export const CRMView: React.FC<CRMViewProps> = ({
                 }
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-hidden focus:border-blue-500 bg-white"
               >
-                {employees.filter((emp) => emp.role === 'Employee').map((emp) => (
+                {employees.filter((emp) => emp.role === 'Consultant').map((emp) => (
                   <option key={emp.id} value={emp.id}>
                     {emp.full_name}
                   </option>

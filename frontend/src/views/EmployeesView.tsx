@@ -493,7 +493,7 @@ export const EmployeesView: React.FC = () => {
                 onChange={(e) => setEmployeeForm({ ...employeeForm, role_id: Number(e.target.value) } as any)}
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-hidden focus:border-blue-500 bg-white"
               >
-                <option value="">Default (Employee)</option>
+                <option value="">Default (Consultant)</option>
                 {roles
                   .filter((r) => r.name !== 'Client')
                   .map((r) => (

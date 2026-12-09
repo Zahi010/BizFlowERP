@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, date
 from typing import Optional
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func, desc
+from sqlalchemy import func, desc, or_
 from app.database import get_db
 from app.models import (
     Customer, Lead, ServiceApplication, Invoice, Payment, Expense, Task, FollowUp, Employee, User
@@ -53,41 +53,73 @@ def get_dashboard_stats(
             end_date = date(cur_fy_start + 1, 3, 31)
             months_window = 12
 
+    is_consultant = bool(current_user.role and current_user.role.name == "Consultant")
+    emp_id = (current_user.employee.id if current_user.employee else -1) if is_consultant else None
+
     # 1. Total Customers
-    total_customers = db.query(Customer).count()
+    if is_consultant:
+        app_cust_ids = db.query(ServiceApplication.customer_id).filter(ServiceApplication.assigned_to_id == emp_id)
+        lead_cust_ids = db.query(Lead.converted_customer_id).filter(Lead.assigned_to_id == emp_id, Lead.converted_customer_id.isnot(None))
+        total_customers = db.query(Customer).filter(or_(Customer.id.in_(app_cust_ids), Customer.id.in_(lead_cust_ids))).count()
+    else:
+        total_customers = db.query(Customer).count()
 
     # 2. Total Active Leads (status not Converted or Lost)
-    active_leads = db.query(Lead).filter(Lead.status.notin_(["Converted", "Lost"])).count()
+    lead_q = db.query(Lead).filter(Lead.status.notin_(["Converted", "Lost"]))
+    if is_consultant:
+        lead_q = lead_q.filter(Lead.assigned_to_id == emp_id)
+    active_leads = lead_q.count()
 
     # 3. Service Applications Status Breakdown (derives active & completed counts in one single query)
-    app_status_counts = db.query(
-        ServiceApplication.status, func.count(ServiceApplication.id)
-    ).group_by(ServiceApplication.status).all()
+    app_q = db.query(ServiceApplication.status, func.count(ServiceApplication.id))
+    if is_consultant:
+        app_q = app_q.filter(ServiceApplication.assigned_to_id == emp_id)
+    app_status_counts = app_q.group_by(ServiceApplication.status).all()
     status_distribution = [{"name": s, "count": c} for s, c in app_status_counts]
     completed_applications = sum(c for s, c in app_status_counts if s == "Completed")
     active_applications = sum(c for s, c in app_status_counts if s not in ["Completed", "Cancelled", "Rejected"])
 
     # 4. Pending Payments (sum of balance_due on Invoices)
-    pending_payments_val = db.query(func.coalesce(func.sum(Invoice.balance_due), 0.0)).filter(
+    pending_q = db.query(func.coalesce(func.sum(Invoice.balance_due), 0.0)).filter(
         Invoice.status.in_(["Unpaid", "Partially Paid", "Overdue"])
-    ).scalar()
+    )
+    if current_user.role and current_user.role.name == "Consultant":
+        emp_id = current_user.employee.id if current_user.employee else -1
+        assigned_app_ids = db.query(ServiceApplication.id).filter(ServiceApplication.assigned_to_id == emp_id)
+        pending_q = pending_q.filter(Invoice.application_id.in_(assigned_app_ids))
+    pending_payments_val = pending_q.scalar()
 
-    # 6. Total Revenue & Expenses (strictly bounded to the requested period)
-    total_revenue_val = db.query(func.coalesce(func.sum(Payment.amount), 0.0)).filter(
-        Payment.payment_date >= start_date, Payment.payment_date <= end_date
-    ).scalar()
-    total_expenses_val = db.query(func.coalesce(func.sum(Expense.amount), 0.0)).filter(
-        Expense.expense_date >= start_date, Expense.expense_date <= end_date
-    ).scalar()
+    # 6. Total Revenue & Expenses (strictly bounded to the requested period; scoped for Consultant)
+    if is_consultant:
+        assigned_app_ids = db.query(ServiceApplication.id).filter(ServiceApplication.assigned_to_id == emp_id)
+        assigned_inv_ids = db.query(Invoice.id).filter(Invoice.application_id.in_(assigned_app_ids))
+        total_revenue_val = db.query(func.coalesce(func.sum(Payment.amount), 0.0)).filter(
+            Payment.invoice_id.in_(assigned_inv_ids),
+            Payment.payment_date >= start_date,
+            Payment.payment_date <= end_date
+        ).scalar()
+        total_expenses_val = 0.0
+    else:
+        total_revenue_val = db.query(func.coalesce(func.sum(Payment.amount), 0.0)).filter(
+            Payment.payment_date >= start_date, Payment.payment_date <= end_date
+        ).scalar()
+        total_expenses_val = db.query(func.coalesce(func.sum(Expense.amount), 0.0)).filter(
+            Expense.expense_date >= start_date, Expense.expense_date <= end_date
+        ).scalar()
 
     # 9. Revenue Overview Chart Data (period-adaptive)
     revenue_chart = []
     if period == "This Month":
         # Bulk query month payments & expenses in 2 queries instead of 8 queries
-        month_payments = db.query(Payment.payment_date, Payment.amount).filter(
+        mp_q = db.query(Payment.payment_date, Payment.amount).filter(
             Payment.payment_date >= start_date, Payment.payment_date < end_date
-        ).all()
-        month_expenses = db.query(Expense.expense_date, Expense.amount).filter(
+        )
+        if is_consultant:
+            assigned_app_ids = db.query(ServiceApplication.id).filter(ServiceApplication.assigned_to_id == emp_id)
+            assigned_inv_ids = db.query(Invoice.id).filter(Invoice.application_id.in_(assigned_app_ids))
+            mp_q = mp_q.filter(Payment.invoice_id.in_(assigned_inv_ids))
+        month_payments = mp_q.all()
+        month_expenses = [] if is_consultant else db.query(Expense.expense_date, Expense.amount).filter(
             Expense.expense_date >= start_date, Expense.expense_date < end_date
         ).all()
 
@@ -119,10 +151,15 @@ def get_dashboard_stats(
 
         earliest_start = month_windows[0][1] if month_windows else start_date
         # Bulk query payments & expenses in 2 queries instead of 2 * num_months queries
-        chart_payments = db.query(Payment.payment_date, Payment.amount).filter(
+        cp_q = db.query(Payment.payment_date, Payment.amount).filter(
             Payment.payment_date >= earliest_start
-        ).all()
-        chart_expenses = db.query(Expense.expense_date, Expense.amount).filter(
+        )
+        if is_consultant:
+            assigned_app_ids = db.query(ServiceApplication.id).filter(ServiceApplication.assigned_to_id == emp_id)
+            assigned_inv_ids = db.query(Invoice.id).filter(Invoice.application_id.in_(assigned_app_ids))
+            cp_q = cp_q.filter(Payment.invoice_id.in_(assigned_inv_ids))
+        chart_payments = cp_q.all()
+        chart_expenses = [] if is_consultant else db.query(Expense.expense_date, Expense.amount).filter(
             Expense.expense_date >= earliest_start
         ).all()
 
@@ -137,7 +174,12 @@ def get_dashboard_stats(
             })
 
     # 10. Recent Customers
-    recent_customers = db.query(Customer).order_by(desc(Customer.created_at)).limit(5).all()
+    rc_q = db.query(Customer)
+    if is_consultant:
+        app_cust_ids = db.query(ServiceApplication.customer_id).filter(ServiceApplication.assigned_to_id == emp_id)
+        lead_cust_ids = db.query(Lead.converted_customer_id).filter(Lead.assigned_to_id == emp_id, Lead.converted_customer_id.isnot(None))
+        rc_q = rc_q.filter(or_(Customer.id.in_(app_cust_ids), Customer.id.in_(lead_cust_ids)))
+    recent_customers = rc_q.order_by(desc(Customer.created_at)).limit(5).all()
     recent_customers_data = [
         {
             "id": c.id,
@@ -151,10 +193,15 @@ def get_dashboard_stats(
     ]
 
     # 11. Recent Transactions (Payments)
-    recent_payments = db.query(Payment).options(
+    rp_q = db.query(Payment).options(
         joinedload(Payment.invoice),
         joinedload(Payment.customer)
-    ).order_by(desc(Payment.payment_date), desc(Payment.id)).limit(5).all()
+    )
+    if is_consultant:
+        assigned_app_ids = db.query(ServiceApplication.id).filter(ServiceApplication.assigned_to_id == emp_id)
+        assigned_inv_ids = db.query(Invoice.id).filter(Invoice.application_id.in_(assigned_app_ids))
+        rp_q = rp_q.filter(Payment.invoice_id.in_(assigned_inv_ids))
+    recent_payments = rp_q.order_by(desc(Payment.payment_date), desc(Payment.id)).limit(5).all()
     recent_payments_data = [
         {
             "id": p.id,
@@ -168,9 +215,10 @@ def get_dashboard_stats(
     ]
 
     # 12. Pending Tasks
-    pending_tasks = db.query(Task).options(
-        joinedload(Task.assigned_to)
-    ).filter(Task.status.in_(["Pending", "In Progress"])).order_by(Task.due_date.asc()).limit(5).all()
+    task_q = db.query(Task).options(joinedload(Task.assigned_to)).filter(Task.status.in_(["Pending", "In Progress"]))
+    if is_consultant:
+        task_q = task_q.filter(Task.assigned_to_id == emp_id)
+    pending_tasks = task_q.order_by(Task.due_date.asc()).limit(5).all()
     pending_tasks_data = [
         {
             "id": t.id,
@@ -183,12 +231,13 @@ def get_dashboard_stats(
     ]
 
     # 13. Upcoming Deadlines (Applications due within next 14 days)
-    upcoming_apps = db.query(ServiceApplication).options(
-        joinedload(ServiceApplication.customer)
-    ).filter(
+    up_app_q = db.query(ServiceApplication).options(joinedload(ServiceApplication.customer)).filter(
         ServiceApplication.status.notin_(["Completed", "Cancelled", "Rejected"]),
         ServiceApplication.expected_completion_date != None
-    ).order_by(ServiceApplication.expected_completion_date.asc()).limit(5).all()
+    )
+    if is_consultant:
+        up_app_q = up_app_q.filter(ServiceApplication.assigned_to_id == emp_id)
+    upcoming_apps = up_app_q.order_by(ServiceApplication.expected_completion_date.asc()).limit(5).all()
     
     upcoming_deadlines_data = [
         {
@@ -203,13 +252,14 @@ def get_dashboard_stats(
     ]
 
     # 14. Upcoming Follow-ups
-    upcoming_followups = db.query(FollowUp).options(
+    fu_q = db.query(FollowUp).options(
         joinedload(FollowUp.customer),
         joinedload(FollowUp.lead),
         joinedload(FollowUp.assigned_to)
-    ).filter(
-        FollowUp.is_completed == False
-    ).order_by(FollowUp.scheduled_date.asc()).limit(5).all()
+    ).filter(FollowUp.is_completed == False)
+    if is_consultant:
+        fu_q = fu_q.filter(FollowUp.assigned_to_id == emp_id)
+    upcoming_followups = fu_q.order_by(FollowUp.scheduled_date.asc()).limit(5).all()
     
     upcoming_followups_data = [
         {

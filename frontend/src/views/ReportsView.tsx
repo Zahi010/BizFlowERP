@@ -26,12 +26,15 @@ import {
   Line,
 } from 'recharts';
 import { reportsApi } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 
 interface ReportsViewProps {
   onNavigate?: (view: string) => void;
 }
 
 export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigate }) => {
+  const { user } = useAuth();
+  const isConsultant = user?.role?.name === 'Consultant';
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [period, setPeriod] = useState('FY2026-27');
@@ -117,7 +120,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigate }) => {
             <span>Export CSV</span>
           </button>
 
-          {onNavigate && (
+          {!isConsultant && onNavigate && (
             <button
               onClick={() => onNavigate('finance_pl')}
               className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-semibold shadow-xs transition-colors shrink-0 border border-blue-200"
