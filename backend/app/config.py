@@ -11,11 +11,8 @@ try:
 except Exception:
     pass
 
-# Database configuration: defaults to Supabase Mumbai, India pooler
-raw_db_url = os.getenv(
-    "DATABASE_URL",
-    "postgresql://postgres.vqgwjefwzmsriobftujj:Ihaz%2448448448@aws-1-ap-south-1.pooler.supabase.com:6543/postgres?sslmode=require"
-).strip().strip("'\"")
+# Database configuration: reads DATABASE_URL from environment (.env / Vercel)
+raw_db_url = os.getenv("DATABASE_URL", "sqlite:///./bizflow.db").strip().strip("'\"")
 
 # Supabase and generic PostgreSQL connection string normalization:
 # Supabase provides URLs like:
