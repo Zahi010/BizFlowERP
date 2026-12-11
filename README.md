@@ -14,7 +14,7 @@
 - Document vault with expiry tracking (**Document Management** backed by **Supabase Storage**)
 - GST billing & PDF generation (**Finance**: Quotations, Tax Invoices, Payments, Expenses, **Indian FY Profit & Loss**)
 - Staff provisioning, freeze/delete & Role-Based Access Control (**Employee Management & RBAC**)
-- Dedicated **Client Self-Service Portal** (case milestones, KYC upload, PDF downloads, UTR submission, notifications)
+- Dedicated **Client Self-Service Portal** (admin Create/Revoke/Restore portal access, case milestones, KYC upload, PDF downloads, UTR submission, notifications, password change)
 - Real-time business intelligence (**Interactive Reports & Analytics**)
 - Cross-system search (**Global Search `Ctrl+K`**) & In-app notifications
 
@@ -52,7 +52,7 @@ The platform includes demo accounts across all 5 enterprise roles under **Explor
 | **Manager** | Vikram Malhotra | `vikram.m@bizflow.in` | `admin123` | Case review, client management & Profit & Loss view |
 | **Accountant** | Rahul Verma | `rahul.v@bizflow.in` | `admin123` | Invoicing, collections, expenses & Profit & Loss |
 | **Consultant** | Ananya Sengupta | `ananya.s@bizflow.in` | `admin123` | Strictly scoped to own assigned leads, cases, docs & finance |
-| **Client** | Aravind Swaminathan | `client@nexatech.co.in` | `client123` | Isolated Client Self-Service Portal (milestones, vault, UTR) |
+| **Client** | Aravind Swaminathan | `aravind@nexatech.co.in` | `client123` | Isolated Client Self-Service Portal (milestones, vault, UTR, password change) |
 
 ---
 
