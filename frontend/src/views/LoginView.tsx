@@ -113,7 +113,7 @@ export const LoginView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      setEmail('client@nexatech.co.in');
+                      setEmail('aravind@nexatech.co.in');
                       setPassword('client123');
                     }}
                     className="px-3 py-2 rounded-lg bg-indigo-950/50 hover:bg-indigo-900/60 border border-indigo-700/60 text-center font-semibold text-indigo-400 transition-colors"

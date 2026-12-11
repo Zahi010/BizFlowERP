@@ -18,6 +18,11 @@ def login(credentials: LoginRequest, db: Session = Depends(get_db)):
             headers={"WWW-Authenticate": "Bearer"},
         )
     if not user.is_active:
+        if user.role and user.role.name == "Client":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your access to the customer portal has been revoked. Please contact admin for more details.",
+            )
         raise HTTPException(status_code=400, detail="User account is inactive")
     
     access_token = create_access_token(data={"sub": str(user.id), "email": user.email, "role": user.role.name if user.role else "Consultant"})

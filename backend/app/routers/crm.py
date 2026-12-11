@@ -309,7 +309,12 @@ def get_customer_details(customer_id: int, db: Session = Depends(get_db), curren
             "gstin": c.gstin,
             "status": c.status,
             "notes": c.notes,
-            "has_portal_access": db.query(User.id).filter(User.customer_id == c.id).first() is not None,
+            "has_portal_access": db.query(User.id).filter(User.customer_id == c.id, User.is_active == True).first() is not None,
+            "portal_access_status": (
+                "active"
+                if db.query(User.id).filter(User.customer_id == c.id, User.is_active == True).first() is not None
+                else ("revoked" if db.query(User.id).filter(User.customer_id == c.id).first() is not None else "none")
+            ),
             "created_at": c.created_at.isoformat()
         },
         "applications": applications,
@@ -386,9 +391,19 @@ def create_customer_portal_access(
     if not cust:
         raise HTTPException(status_code=404, detail="Customer not found")
 
+    raw_password = (payload or {}).get("password") or "client123"
     existing_cust_user = db.query(User).filter(User.customer_id == cust.id).first()
     if existing_cust_user:
-        raise HTTPException(status_code=400, detail=f"Portal access already exists for {existing_cust_user.email}")
+        if existing_cust_user.is_active:
+            raise HTTPException(status_code=400, detail=f"Portal access already exists for {existing_cust_user.email}")
+        existing_cust_user.is_active = True
+        existing_cust_user.hashed_password = get_password_hash(raw_password)
+        db.commit()
+        return {
+            "message": f"Client Portal access restored for {cust.company_name}",
+            "email": existing_cust_user.email,
+            "password": raw_password
+        }
 
     existing_email = db.query(User).filter(User.email == cust.email).first()
     if existing_email:
@@ -398,7 +413,6 @@ def create_customer_portal_access(
     if not client_role:
         raise HTTPException(status_code=500, detail="Client role not configured")
 
-    raw_password = (payload or {}).get("password") or "client123"
     portal_user = User(
         email=cust.email,
         hashed_password=get_password_hash(raw_password),
@@ -415,6 +429,33 @@ def create_customer_portal_access(
         "email": portal_user.email,
         "password": raw_password
     }
+
+@router.delete("/customers/{customer_id}/portal-access")
+def revoke_customer_portal_access(
+    customer_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["Super Admin", "Administrator"]))
+):
+    portal_user = db.query(User).filter(User.customer_id == customer_id, User.is_active == True).first()
+    if not portal_user:
+        raise HTTPException(status_code=404, detail="No active portal access found for this customer")
+    portal_user.is_active = False
+    db.commit()
+    return {"message": "Client Portal access revoked"}
+
+
+@router.post("/customers/{customer_id}/portal-access/restore")
+def restore_customer_portal_access(
+    customer_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["Super Admin", "Administrator"]))
+):
+    portal_user = db.query(User).filter(User.customer_id == customer_id).first()
+    if not portal_user:
+        raise HTTPException(status_code=404, detail="No portal account found for this customer")
+    portal_user.is_active = True
+    db.commit()
+    return {"message": "Client Portal access restored"}
 
 # ----------------- FOLLOW-UPS -----------------
 @router.get("/followups")

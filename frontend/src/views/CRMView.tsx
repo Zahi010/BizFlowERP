@@ -76,6 +76,8 @@ export const CRMView: React.FC<CRMViewProps> = ({
   const [portalAccessSubmitting, setPortalAccessSubmitting] = useState(false);
   const [portalAccessError, setPortalAccessError] = useState<string | null>(null);
   const [portalAccessSuccess, setPortalAccessSuccess] = useState<{ email: string; password: string } | null>(null);
+  const [isRevokePortalModalOpen, setIsRevokePortalModalOpen] = useState(false);
+  const [revokePortalSubmitting, setRevokePortalSubmitting] = useState(false);
 
   // Common metadata
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -1361,7 +1363,7 @@ export const CRMView: React.FC<CRMViewProps> = ({
                 Client Actions & Engagement:
               </span>
               <div className="flex items-center space-x-2">
-                {user?.role?.name === 'Administrator' && !selectedCustomerDetails.customer.has_portal_access && (
+                {user?.role?.name === 'Administrator' && selectedCustomerDetails.customer.portal_access_status === 'none' && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1373,6 +1375,42 @@ export const CRMView: React.FC<CRMViewProps> = ({
                     className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold shadow-2xs transition-colors flex items-center gap-1.5"
                   >
                     <span>Create Portal Access</span>
+                  </button>
+                )}
+                {user?.role?.name === 'Administrator' && selectedCustomerDetails.customer.portal_access_status === 'active' && (
+                  <button
+                    type="button"
+                    onClick={() => setIsRevokePortalModalOpen(true)}
+                    className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold shadow-2xs transition-colors flex items-center gap-1.5"
+                  >
+                    <span>Revoke Portal Access</span>
+                  </button>
+                )}
+                {user?.role?.name === 'Administrator' && selectedCustomerDetails.customer.portal_access_status === 'revoked' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await crmApi.restorePortalAccess(selectedCustomerDetails.customer.id);
+                        setSelectedCustomerDetails((prev: any) =>
+                          prev
+                            ? {
+                                ...prev,
+                                customer: {
+                                  ...prev.customer,
+                                  has_portal_access: true,
+                                  portal_access_status: 'active',
+                                },
+                              }
+                            : prev
+                        );
+                      } catch (err: any) {
+                        alert(err.response?.data?.detail || 'Failed to restore portal access');
+                      }
+                    }}
+                    className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-2xs transition-colors flex items-center gap-1.5"
+                  >
+                    <span>Restore Portal Access</span>
                   </button>
                 )}
                 {!isAccountant && (
@@ -1572,7 +1610,14 @@ export const CRMView: React.FC<CRMViewProps> = ({
                 });
                 setSelectedCustomerDetails((prev: any) =>
                   prev
-                    ? { ...prev, customer: { ...prev.customer, has_portal_access: true } }
+                    ? {
+                        ...prev,
+                        customer: {
+                          ...prev.customer,
+                          has_portal_access: true,
+                          portal_access_status: 'active',
+                        },
+                      }
                     : prev
                 );
                 setPortalAccessSuccess({
@@ -1629,6 +1674,62 @@ export const CRMView: React.FC<CRMViewProps> = ({
             </div>
           </form>
         )}
+      </Modal>
+
+      <Modal
+        isOpen={isRevokePortalModalOpen}
+        onClose={() => setIsRevokePortalModalOpen(false)}
+        title="Revoke Client Portal Access"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-slate-600">
+            Are you sure you want to revoke Client Portal access for{' '}
+            <span className="font-semibold text-slate-900">
+              {selectedCustomerDetails?.customer?.company_name}
+            </span>
+            ? They will no longer be able to log in to the Client Portal.
+          </p>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setIsRevokePortalModalOpen(false)}
+              className="px-3 py-1.5 bg-white border border-slate-300 text-slate-700 rounded-lg text-xs font-medium hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={revokePortalSubmitting}
+              onClick={async () => {
+                if (!selectedCustomerDetails?.customer) return;
+                setRevokePortalSubmitting(true);
+                try {
+                  await crmApi.revokePortalAccess(selectedCustomerDetails.customer.id);
+                  setSelectedCustomerDetails((prev: any) =>
+                    prev
+                      ? {
+                          ...prev,
+                          customer: {
+                            ...prev.customer,
+                            has_portal_access: false,
+                            portal_access_status: 'revoked',
+                          },
+                        }
+                      : prev
+                  );
+                  setIsRevokePortalModalOpen(false);
+                } catch (err: any) {
+                  alert(err.response?.data?.detail || 'Failed to revoke portal access');
+                } finally {
+                  setRevokePortalSubmitting(false);
+                }
+              }}
+              className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold"
+            >
+              {revokePortalSubmitting ? 'Revoking...' : 'Revoke Access'}
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );
