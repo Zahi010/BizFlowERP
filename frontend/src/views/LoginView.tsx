@@ -4,8 +4,8 @@ import { useAuth } from '../context/AuthContext';
 
 export const LoginView: React.FC = () => {
   const { login, switchUser, demoUsers } = useAuth();
-  const [email, setEmail] = useState('admin@bizflow.in');
-  const [password, setPassword] = useState('admin123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,7 +60,7 @@ export const LoginView: React.FC = () => {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full pl-9 pr-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white text-xs focus:outline-hidden focus:border-blue-500"
-                  placeholder="admin@bizflow.in"
+                  placeholder="Enter your email"
                 />
               </div>
             </div>
@@ -89,70 +89,6 @@ export const LoginView: React.FC = () => {
               <span>{loading ? 'Authenticating...' : 'Sign In to BizFlow'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
-
-            {/* Quick Demo Credentials Autofill */}
-            <div className="pt-2">
-              <div className="text-[10px] text-slate-400 font-medium mb-1.5 flex items-center justify-between">
-                <span>Quick Fill Demo Credentials:</span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail('admin@bizflow.in');
-                    setPassword('admin123');
-                  }}
-                  className="px-2 py-1.5 rounded bg-slate-900/60 hover:bg-slate-700/60 border border-slate-700 text-left text-slate-300 transition-colors flex items-center justify-between"
-                >
-                  <span className="font-semibold text-blue-400">Administrator</span>
-                  <span className="text-[10px] text-slate-500 font-mono">admin123</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail('client@nexatech.co.in');
-                    setPassword('client123');
-                  }}
-                  className="px-2 py-1.5 rounded bg-indigo-950/40 hover:bg-indigo-900/50 border border-indigo-700/60 text-left text-slate-300 transition-colors flex items-center justify-between"
-                >
-                  <span className="font-semibold text-indigo-400">Client Portal</span>
-                  <span className="text-[10px] text-indigo-400 font-mono">client123</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail('rahul.v@bizflow.in');
-                    setPassword('admin123');
-                  }}
-                  className="px-2 py-1.5 rounded bg-slate-900/60 hover:bg-slate-700/60 border border-slate-700 text-left text-slate-300 transition-colors flex items-center justify-between"
-                >
-                  <span className="font-semibold text-emerald-400">Accountant</span>
-                  <span className="text-[10px] text-slate-500 font-mono">admin123</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail('vikram.m@bizflow.in');
-                    setPassword('admin123');
-                  }}
-                  className="px-2 py-1.5 rounded bg-slate-900/60 hover:bg-slate-700/60 border border-slate-700 text-left text-slate-300 transition-colors flex items-center justify-between"
-                >
-                  <span className="font-semibold text-amber-400">Manager</span>
-                  <span className="text-[10px] text-slate-500 font-mono">admin123</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail('ananya.s@bizflow.in');
-                    setPassword('admin123');
-                  }}
-                  className="px-2 py-1.5 rounded bg-slate-900/60 hover:bg-slate-700/60 border border-slate-700 text-left text-slate-300 transition-colors flex items-center justify-between col-span-2"
-                >
-                  <span className="font-semibold text-cyan-400">Consultant</span>
-                  <span className="text-[10px] text-slate-500 font-mono">admin123</span>
-                </button>
-              </div>
-            </div>
           </form>
 
           {/* 1-Click Role Switcher for instant evaluator demo access (when active) */}

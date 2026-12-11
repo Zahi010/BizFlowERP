@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, date, timedelta
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, desc
 from app.database import get_db
@@ -12,6 +12,11 @@ from app.models import Document, Customer, ServiceApplication, User, Notificatio
 from app.config import DOCUMENTS_DIR
 from app.auth import get_current_user, get_current_user_flexible, require_staff_user
 from app.services.pdf_service import generate_document_pdf
+from app.services.storage_service import (
+    upload_bytes_to_supabase,
+    download_bytes_from_supabase,
+    delete_from_supabase,
+)
 
 router = APIRouter(prefix="/api/documents", tags=["Document Management"])
 
@@ -119,10 +124,19 @@ async def upload_document(
     count = db.query(Document).count() + 1
     doc_code = f"DOC-{count:04d}"
     clean_filename = f"{doc_code}_{Path(file.filename).name}"
-    save_path = DOCUMENTS_DIR / clean_filename
-
-    with open(save_path, "wb") as f:
-        f.write(contents)
+    cloud_uri = upload_bytes_to_supabase(
+        f"documents/{clean_filename}",
+        contents,
+        file.content_type or "application/octet-stream",
+    )
+    if cloud_uri:
+        stored_path = cloud_uri
+    else:
+        DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)
+        save_path = DOCUMENTS_DIR / clean_filename
+        with open(save_path, "wb") as f:
+            f.write(contents)
+        stored_path = str(save_path)
 
     parsed_expiry = None
     if expiry_date:
@@ -135,7 +149,7 @@ async def upload_document(
         document_code=doc_code,
         title=title,
         category=category,
-        file_path=str(save_path),
+        file_path=stored_path,
         file_name=file.filename,
         file_size=len(contents),
         mime_type=file.content_type,
@@ -203,15 +217,23 @@ def download_document(
                 detail="Access denied. You do not have permission to access this document."
             )
     
+    safe_filename = doc.file_name.replace('/', '_')
+    if not safe_filename.lower().endswith(('.pdf', '.png', '.jpg', '.jpeg', '.docx', '.xlsx')):
+        safe_filename = f"{safe_filename}.pdf"
+
+    if doc.file_path and doc.file_path.startswith("supabase://"):
+        file_bytes, content_type = download_bytes_from_supabase(doc.file_path)
+        return Response(
+            content=file_bytes,
+            media_type=doc.mime_type or content_type or "application/octet-stream",
+            headers={"Content-Disposition": f'attachment; filename="{safe_filename}"'},
+        )
+
     DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)
     if not doc.file_path or not os.path.exists(doc.file_path):
         company_setting = db.query(CompanySetting).first()
         doc.file_path = generate_document_pdf(doc, company_setting)
         db.commit()
-
-    safe_filename = doc.file_name.replace('/', '_')
-    if not safe_filename.lower().endswith(('.pdf', '.png', '.jpg', '.jpeg', '.docx', '.xlsx')):
-        safe_filename = f"{safe_filename}.pdf"
 
     return FileResponse(
         path=doc.file_path,

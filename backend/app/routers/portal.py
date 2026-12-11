@@ -12,6 +12,7 @@ from app.models import (
 )
 from app.auth import get_current_user
 from app.config import DOCUMENTS_DIR
+from app.services.storage_service import upload_bytes_to_supabase
 
 router = APIRouter(prefix="/api/portal", tags=["Client Portal"])
 
@@ -297,12 +298,20 @@ def upload_portal_document(
     doc_code = f"DOC-{date.today().year}-{count:04d}"
 
     filename = f"{doc_code}_{file.filename.replace(' ', '_')}"
-    file_path = os.path.join(DOCUMENTS_DIR, filename)
-
-    with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-
-    file_size = os.path.getsize(file_path)
+    contents = file.file.read()
+    file_size = len(contents)
+    cloud_uri = upload_bytes_to_supabase(
+        f"documents/{filename}",
+        contents,
+        file.content_type or "application/octet-stream",
+    )
+    if cloud_uri:
+        file_path = cloud_uri
+    else:
+        DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)
+        file_path = os.path.join(DOCUMENTS_DIR, filename)
+        with open(file_path, "wb") as buffer:
+            buffer.write(contents)
 
     exp_date_obj = None
     if expiry_date:
