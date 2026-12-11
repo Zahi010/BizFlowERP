@@ -89,6 +89,66 @@ export const LoginView: React.FC = () => {
               <span>{loading ? 'Authenticating...' : 'Sign In to BizFlow'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
+
+            <div className="mt-4 pt-4 border-t border-slate-700/80">
+              <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-700/80 space-y-2.5">
+                <div className="text-[11px] font-semibold text-slate-300 text-center">
+                  Explore Demo Environment
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmail('admin@bizflow.in');
+                      setPassword('admin123');
+                    }}
+                    className="px-3 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-center font-semibold text-blue-400 transition-colors"
+                  >
+                    Administrator
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmail('client@nexatech.co.in');
+                      setPassword('client123');
+                    }}
+                    className="px-3 py-2 rounded-lg bg-indigo-950/50 hover:bg-indigo-900/60 border border-indigo-700/60 text-center font-semibold text-indigo-400 transition-colors"
+                  >
+                    Client Portal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmail('rahul.v@bizflow.in');
+                      setPassword('admin123');
+                    }}
+                    className="px-3 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-center font-semibold text-emerald-400 transition-colors"
+                  >
+                    Accountant
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmail('vikram.m@bizflow.in');
+                      setPassword('admin123');
+                    }}
+                    className="px-3 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-center font-semibold text-amber-400 transition-colors"
+                  >
+                    Manager
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmail('ananya.s@bizflow.in');
+                      setPassword('admin123');
+                    }}
+                    className="px-3 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-center font-semibold text-cyan-400 transition-colors col-span-2"
+                  >
+                    Consultant
+                  </button>
+                </div>
+              </div>
+            </div>
           </form>
 
           {/* 1-Click Role Switcher for instant evaluator demo access (when active) */}
@@ -120,7 +180,7 @@ export const LoginView: React.FC = () => {
         </div>
 
         <div className="mt-4 text-center text-[11px] text-slate-500">
-          BizFlow Enterprise System • PostgreSQL 18 & FastAPI
+          BizFlow Enterprise System
         </div>
       </div>
     </div>
