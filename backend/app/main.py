@@ -15,7 +15,7 @@ Base.metadata.create_all(bind=engine)
 app = FastAPI(
     title="BizFlow – Corporate Services Management ERP",
     version="1.0.0",
-    description="Enterprise-grade ERP & CRM platform for Corporate Services Management inspired by TRANSMAS"
+    description="Enterprise-grade ERP & CRM platform for Corporate Services Management"
 )
 
 # Configure CORS

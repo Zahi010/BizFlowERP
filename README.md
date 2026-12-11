@@ -1,6 +1,6 @@
 # BIZFLOW – Corporate Services Management ERP
 
-> Modern, enterprise-grade ERP + CRM platform inspired by TRANSMAS, tailored for corporate services management, regulatory filings, company formation, and client accounting in India.
+> Modern, enterprise-grade ERP + CRM platform tailored for corporate services management, regulatory filings, company formation, and client accounting in India.
 
 ---
 
