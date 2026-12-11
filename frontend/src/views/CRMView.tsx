@@ -1356,6 +1356,27 @@ export const CRMView: React.FC<CRMViewProps> = ({
                 Client Actions & Engagement:
               </span>
               <div className="flex items-center space-x-2">
+                {user?.role?.name === 'Administrator' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const pwd = prompt(
+                        `Create Client Portal login for ${selectedCustomerDetails.customer.company_name} (${selectedCustomerDetails.customer.email})?\n\nEnter initial password:`,
+                        'client123'
+                      );
+                      if (!pwd) return;
+                      try {
+                        const res = await crmApi.createPortalAccess(selectedCustomerDetails.customer.id, { password: pwd });
+                        alert(`Portal Access Created!\nEmail: ${res.data.email}\nPassword: ${res.data.password}`);
+                      } catch (err: any) {
+                        alert(err.response?.data?.detail || 'Failed to create portal access');
+                      }
+                    }}
+                    className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold shadow-2xs transition-colors flex items-center gap-1.5"
+                  >
+                    <span>Create Portal Access</span>
+                  </button>
+                )}
                 {!isAccountant && (
                 <button
                   type="button"

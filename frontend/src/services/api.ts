@@ -131,6 +131,8 @@ export const crmApi = {
   createCustomer: (data: any) => api.post('/api/crm/customers', data),
   updateCustomer: (id: number, data: any) => api.put(`/api/crm/customers/${id}`, data),
   deleteCustomer: (id: number) => api.delete(`/api/crm/customers/${id}`),
+  createPortalAccess: (id: number, data?: { password?: string }) =>
+    api.post(`/api/crm/customers/${id}/portal-access`, data || {}),
 
   // Follow-ups
   getFollowUps: (params?: any) => cachedGet('/api/crm/followups', { params }),

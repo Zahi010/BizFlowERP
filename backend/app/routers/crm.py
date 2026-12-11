@@ -4,13 +4,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, desc, func
 from app.database import get_db
-from app.models import Customer, Lead, FollowUp, Employee, ServiceApplication, Invoice, Payment, Document, Quotation, User, Notification
+from app.models import Customer, Lead, FollowUp, Employee, ServiceApplication, Invoice, Payment, Document, Quotation, User, Notification, Role
 from app.schemas import (
     CustomerCreate, CustomerUpdate, CustomerResponse,
     LeadCreate, LeadUpdate, LeadResponse,
     FollowUpCreate, FollowUpUpdate, FollowUpResponse
 )
-from app.auth import get_current_user, require_roles, require_staff_user
+from app.auth import get_current_user, require_roles, require_staff_user, get_password_hash
 
 router = APIRouter(prefix="/api/crm", tags=["CRM"], dependencies=[Depends(require_staff_user)])
 
@@ -373,6 +373,47 @@ def delete_customer(
     db.delete(c)
     db.commit()
     return {"message": "Customer deleted successfully"}
+
+@router.post("/customers/{customer_id}/portal-access")
+def create_customer_portal_access(
+    customer_id: int,
+    payload: Optional[dict] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["Super Admin", "Administrator"]))
+):
+    cust = db.query(Customer).filter(Customer.id == customer_id).first()
+    if not cust:
+        raise HTTPException(status_code=404, detail="Customer not found")
+
+    existing_cust_user = db.query(User).filter(User.customer_id == cust.id).first()
+    if existing_cust_user:
+        raise HTTPException(status_code=400, detail=f"Portal access already exists for {existing_cust_user.email}")
+
+    existing_email = db.query(User).filter(User.email == cust.email).first()
+    if existing_email:
+        raise HTTPException(status_code=400, detail=f"A user account with email {cust.email} already exists")
+
+    client_role = db.query(Role).filter(Role.name == "Client").first()
+    if not client_role:
+        raise HTTPException(status_code=500, detail="Client role not configured")
+
+    raw_password = (payload or {}).get("password") or "client123"
+    portal_user = User(
+        email=cust.email,
+        hashed_password=get_password_hash(raw_password),
+        full_name=cust.contact_person,
+        phone=cust.phone,
+        role_id=client_role.id,
+        customer_id=cust.id,
+        is_active=True
+    )
+    db.add(portal_user)
+    db.commit()
+    return {
+        "message": f"Client Portal access created for {cust.company_name}",
+        "email": portal_user.email,
+        "password": raw_password
+    }
 
 # ----------------- FOLLOW-UPS -----------------
 @router.get("/followups")
