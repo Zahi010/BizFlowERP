@@ -49,6 +49,11 @@ export const ClientPortalView: React.FC = () => {
   const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [isPayModalOpen, setIsPayModalOpen] = useState(false);
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({ current_password: '', new_password: '', confirm_password: '' });
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordSuccess, setPasswordSuccess] = useState(false);
+  const [passwordSubmitting, setPasswordSubmitting] = useState(false);
 
   // Forms
   const [serviceForm, setServiceForm] = useState({
@@ -231,6 +236,19 @@ export const ClientPortalView: React.FC = () => {
               <span className="text-xs font-semibold text-slate-200">{user?.full_name || 'Client Account'}</span>
               <span className="text-[10px] text-slate-400">{user?.email}</span>
             </div>
+            <button
+              onClick={() => {
+                setPasswordForm({ current_password: '', new_password: '', confirm_password: '' });
+                setPasswordError(null);
+                setPasswordSuccess(false);
+                setIsPasswordModalOpen(true);
+              }}
+              className="inline-flex items-center space-x-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-xs font-medium transition-colors border border-slate-700"
+              title="Change Password"
+            >
+              <span className="hidden sm:inline">Change Password</span>
+              <span className="sm:hidden">Password</span>
+            </button>
             <button
               onClick={() => logout()}
               className="inline-flex items-center space-x-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-xs font-medium transition-colors border border-slate-700"
@@ -1136,6 +1154,119 @@ export const ClientPortalView: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {isPasswordModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">Change Password</h3>
+              <button
+                type="button"
+                onClick={() => setIsPasswordModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 text-xs font-semibold"
+              >
+                Close
+              </button>
+            </div>
+            {passwordSuccess ? (
+              <div className="p-5 space-y-4">
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800 font-medium">
+                  Password updated successfully.
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setIsPasswordModalOpen(false)}
+                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setPasswordError(null);
+                  if (passwordForm.new_password.length < 6) {
+                    setPasswordError('New password must be at least 6 characters.');
+                    return;
+                  }
+                  if (passwordForm.new_password !== passwordForm.confirm_password) {
+                    setPasswordError('New password and confirmation do not match.');
+                    return;
+                  }
+                  setPasswordSubmitting(true);
+                  try {
+                    await portalApi.changePassword({
+                      current_password: passwordForm.current_password,
+                      new_password: passwordForm.new_password,
+                    });
+                    setPasswordSuccess(true);
+                  } catch (err: any) {
+                    setPasswordError(err.response?.data?.detail || 'Failed to update password');
+                  } finally {
+                    setPasswordSubmitting(false);
+                  }
+                }}
+                className="p-5 space-y-4 text-xs"
+              >
+                {passwordError && (
+                  <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-red-700">
+                    {passwordError}
+                  </div>
+                )}
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Current Password</label>
+                  <input
+                    type="password"
+                    required
+                    value={passwordForm.current_password}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, current_password: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">New Password</label>
+                  <input
+                    type="password"
+                    required
+                    value={passwordForm.new_password}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, new_password: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Confirm New Password</label>
+                  <input
+                    type="password"
+                    required
+                    value={passwordForm.confirm_password}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, confirm_password: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsPasswordModalOpen(false)}
+                    className="px-3 py-1.5 bg-white border border-slate-300 text-slate-700 rounded-lg font-medium hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={passwordSubmitting}
+                    className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-lg font-semibold"
+                  >
+                    {passwordSubmitting ? 'Updating...' : 'Update Password'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

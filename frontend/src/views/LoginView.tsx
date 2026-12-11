@@ -16,7 +16,11 @@ export const LoginView: React.FC = () => {
     try {
       await login(email, password);
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Invalid email or password');
+      setError(
+        err.response?.status === 401
+          ? 'Incorrect credentials. Please try again.'
+          : err.response?.data?.detail || 'Incorrect credentials. Please try again.'
+      );
     } finally {
       setLoading(false);
     }

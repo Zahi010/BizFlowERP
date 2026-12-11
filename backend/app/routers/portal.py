@@ -10,7 +10,7 @@ from app.models import (
     Customer, User, Role, ServiceApplication, ServiceCategory, ApplicationStatusHistory,
     Document, Invoice, Quotation, Payment, Notification
 )
-from app.auth import get_current_user
+from app.auth import get_current_user, verify_password, get_password_hash
 from app.config import DOCUMENTS_DIR
 from app.services.storage_service import upload_bytes_to_supabase
 
@@ -533,3 +533,23 @@ def mark_all_portal_notifications_read(
     ).update({"is_read": True})
     db.commit()
     return {"message": "All notifications marked as read"}
+
+
+@router.post("/change-password")
+def change_portal_password(
+    payload: dict,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    current_password = (payload.get("current_password") or "").strip()
+    new_password = (payload.get("new_password") or "").strip()
+    if not current_password or not new_password:
+        raise HTTPException(status_code=400, detail="Current password and new password are required.")
+    if len(new_password) < 6:
+        raise HTTPException(status_code=400, detail="New password must be at least 6 characters.")
+    if not verify_password(current_password, current_user.hashed_password):
+        raise HTTPException(status_code=400, detail="Current password is incorrect.")
+
+    current_user.hashed_password = get_password_hash(new_password)
+    db.commit()
+    return {"message": "Password updated successfully."}

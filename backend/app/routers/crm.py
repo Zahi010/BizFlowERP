@@ -309,6 +309,7 @@ def get_customer_details(customer_id: int, db: Session = Depends(get_db), curren
             "gstin": c.gstin,
             "status": c.status,
             "notes": c.notes,
+            "has_portal_access": db.query(User.id).filter(User.customer_id == c.id).first() is not None,
             "created_at": c.created_at.isoformat()
         },
         "applications": applications,

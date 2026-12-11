@@ -54,17 +54,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const login = async (email: string, password: string) => {
-    setIsLoading(true);
-    try {
-      clearApiCache();
-      const res = await authApi.login({ email, password });
-      const { access_token, user: loggedUser } = res.data;
-      localStorage.setItem('bizflow_token', access_token);
-      setToken(access_token);
-      setUser(loggedUser);
-    } finally {
-      setIsLoading(false);
-    }
+    clearApiCache();
+    const res = await authApi.login({ email, password });
+    const { access_token, user: loggedUser } = res.data;
+    localStorage.setItem('bizflow_token', access_token);
+    setToken(access_token);
+    setUser(loggedUser);
   };
 
   const switchUser = async (userId: number) => {

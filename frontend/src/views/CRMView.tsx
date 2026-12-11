@@ -71,6 +71,11 @@ export const CRMView: React.FC<CRMViewProps> = ({
   const [followups, setFollowups] = useState<FollowUp[]>([]);
   const [followupFilter, setFollowupFilter] = useState<'All' | 'Pending' | 'Completed'>('Pending');
   const [isFollowupModalOpen, setIsFollowupModalOpen] = useState(false);
+  const [isPortalAccessModalOpen, setIsPortalAccessModalOpen] = useState(false);
+  const [portalPassword, setPortalPassword] = useState('client123');
+  const [portalAccessSubmitting, setPortalAccessSubmitting] = useState(false);
+  const [portalAccessError, setPortalAccessError] = useState<string | null>(null);
+  const [portalAccessSuccess, setPortalAccessSuccess] = useState<{ email: string; password: string } | null>(null);
 
   // Common metadata
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -1356,21 +1361,14 @@ export const CRMView: React.FC<CRMViewProps> = ({
                 Client Actions & Engagement:
               </span>
               <div className="flex items-center space-x-2">
-                {user?.role?.name === 'Administrator' && (
+                {user?.role?.name === 'Administrator' && !selectedCustomerDetails.customer.has_portal_access && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      const pwd = prompt(
-                        `Create Client Portal login for ${selectedCustomerDetails.customer.company_name} (${selectedCustomerDetails.customer.email})?\n\nEnter initial password:`,
-                        'client123'
-                      );
-                      if (!pwd) return;
-                      try {
-                        const res = await crmApi.createPortalAccess(selectedCustomerDetails.customer.id, { password: pwd });
-                        alert(`Portal Access Created!\nEmail: ${res.data.email}\nPassword: ${res.data.password}`);
-                      } catch (err: any) {
-                        alert(err.response?.data?.detail || 'Failed to create portal access');
-                      }
+                    onClick={() => {
+                      setPortalPassword('client123');
+                      setPortalAccessError(null);
+                      setPortalAccessSuccess(null);
+                      setIsPortalAccessModalOpen(true);
                     }}
                     className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold shadow-2xs transition-colors flex items-center gap-1.5"
                   >
@@ -1534,6 +1532,104 @@ export const CRMView: React.FC<CRMViewProps> = ({
           </div>
         </Modal>
       )}
+
+      <Modal
+        isOpen={isPortalAccessModalOpen}
+        onClose={() => setIsPortalAccessModalOpen(false)}
+        title="Create Client Portal Access"
+      >
+        {portalAccessSuccess ? (
+          <div className="space-y-4">
+            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900 space-y-1.5">
+              <div className="font-semibold text-emerald-800">Portal Access Created</div>
+              <div>
+                <span className="font-medium">Email:</span> {portalAccessSuccess.email}
+              </div>
+              <div>
+                <span className="font-medium">Password:</span> {portalAccessSuccess.password}
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIsPortalAccessModalOpen(false)}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!selectedCustomerDetails?.customer || !portalPassword.trim()) return;
+              setPortalAccessSubmitting(true);
+              setPortalAccessError(null);
+              try {
+                const res = await crmApi.createPortalAccess(selectedCustomerDetails.customer.id, {
+                  password: portalPassword.trim(),
+                });
+                setSelectedCustomerDetails((prev: any) =>
+                  prev
+                    ? { ...prev, customer: { ...prev.customer, has_portal_access: true } }
+                    : prev
+                );
+                setPortalAccessSuccess({
+                  email: res.data.email,
+                  password: res.data.password,
+                });
+              } catch (err: any) {
+                setPortalAccessError(err.response?.data?.detail || 'Failed to create portal access');
+              } finally {
+                setPortalAccessSubmitting(false);
+              }
+            }}
+            className="space-y-4"
+          >
+            {selectedCustomerDetails?.customer && (
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700">
+                <div className="font-semibold text-slate-900">{selectedCustomerDetails.customer.company_name}</div>
+                <div className="text-slate-500 mt-0.5">{selectedCustomerDetails.customer.email}</div>
+              </div>
+            )}
+            {portalAccessError && (
+              <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
+                {portalAccessError}
+              </div>
+            )}
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Initial Password
+              </label>
+              <input
+                type="text"
+                required
+                value={portalPassword}
+                onChange={(e) => setPortalPassword(e.target.value)}
+                placeholder="Enter initial password"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsPortalAccessModalOpen(false)}
+                className="px-3 py-1.5 bg-white border border-slate-300 text-slate-700 rounded-lg text-xs font-medium hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={portalAccessSubmitting}
+                className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold"
+              >
+                {portalAccessSubmitting ? 'Creating...' : 'Create Access'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 };

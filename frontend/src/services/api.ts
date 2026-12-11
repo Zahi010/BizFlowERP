@@ -280,6 +280,8 @@ export const portalApi = {
     clearApiCache('/api/portal/notifications');
     return api.post('/api/portal/notifications/mark-all-read');
   },
+  changePassword: (data: { current_password: string; new_password: string }) =>
+    api.post('/api/portal/change-password', data),
 };
 
 // Search
