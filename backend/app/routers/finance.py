@@ -7,6 +7,8 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, desc, func
 from app.database import get_db
+from app.config import APP_BASE_URL
+from app.services.email_service import send_event_email
 from app.models import (
     Quotation, QuotationItem, Invoice, InvoiceItem, Payment, Expense,
     Customer, ServiceApplication, ServiceCategory, CompanySetting, User, Lead
@@ -167,6 +169,23 @@ def create_quotation(
         db.commit()
     except Exception as e:
         print(f"Error generating quotation PDF: {e}")
+
+    if quotation.customer and quotation.customer.email:
+        send_event_email(
+            db=db,
+            event_type="quotation_generated",
+            recipient_email=quotation.customer.email,
+            subject=f"Quotation {quotation.quotation_number} from BizFlow",
+            headline="New Quotation Generated",
+            body_html=(
+                f"<p>Hello {quotation.customer.contact_person},</p>"
+                f"<p>A new quotation <strong>{quotation.quotation_number}</strong> has been generated for "
+                f"<strong>₹{quotation.grand_total:,.2f}</strong>.</p>"
+            ),
+            cta_text="View Quotation in Portal",
+            cta_url=f"{APP_BASE_URL}/",
+            idempotency_key=f"quotation_generated:{quotation.id}",
+        )
 
     return {
         "id": quotation.id,
@@ -510,6 +529,23 @@ def create_invoice(
     except Exception as e:
         print(f"Error generating invoice PDF: {e}")
 
+    if inv.customer and inv.customer.email:
+        send_event_email(
+            db=db,
+            event_type="invoice_generated",
+            recipient_email=inv.customer.email,
+            subject=f"Invoice {inv.invoice_number} Generated",
+            headline="New Tax Invoice Generated",
+            body_html=(
+                f"<p>Hello {inv.customer.contact_person},</p>"
+                f"<p>Invoice <strong>{inv.invoice_number}</strong> for <strong>₹{inv.grand_total:,.2f}</strong> "
+                f"has been generated. Balance due: <strong>₹{inv.balance_due:,.2f}</strong>.</p>"
+            ),
+            cta_text="View Invoice in Portal",
+            cta_url=f"{APP_BASE_URL}/",
+            idempotency_key=f"invoice_generated:{inv.id}",
+        )
+
     return {
         "id": inv.id,
         "invoice_number": inv.invoice_number,
@@ -667,6 +703,25 @@ def record_payment(
         db.commit()
     except Exception:
         pass
+
+    if invoice.customer and invoice.customer.email:
+        send_event_email(
+            db=db,
+            event_type="payment_confirmed",
+            recipient_email=invoice.customer.email,
+            subject=f"Payment Confirmed: {payment.payment_number}",
+            headline="Payment Confirmation Receipt",
+            body_html=(
+                f"<p>Hello {invoice.customer.contact_person},</p>"
+                f"<p>We have confirmed your payment of <strong>₹{payment.amount:,.2f}</strong> "
+                f"for Invoice <strong>{invoice.invoice_number}</strong>.</p>"
+                f"<ul><li><strong>Payment #:</strong> {payment.payment_number}</li>"
+                f"<li><strong>Remaining Balance:</strong> ₹{invoice.balance_due:,.2f}</li></ul>"
+            ),
+            cta_text="View Payment in Portal",
+            cta_url=f"{APP_BASE_URL}/",
+            idempotency_key=f"payment_confirmed:{payment.id}",
+        )
 
     return {
         "id": payment.id,

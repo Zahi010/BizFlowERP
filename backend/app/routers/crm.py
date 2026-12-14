@@ -11,6 +11,8 @@ from app.schemas import (
     FollowUpCreate, FollowUpUpdate, FollowUpResponse
 )
 from app.auth import get_current_user, require_roles, require_staff_user, get_password_hash
+from app.config import APP_BASE_URL
+from app.services.email_service import send_event_email
 
 router = APIRouter(prefix="/api/crm", tags=["CRM"], dependencies=[Depends(require_staff_user)])
 
@@ -99,6 +101,24 @@ def create_lead(lead_in: LeadCreate, db: Session = Depends(get_db), current_user
         )
         db.add(notif)
         db.commit()
+    if lead.assigned_to and lead.assigned_to.email:
+        send_event_email(
+            db=db,
+            event_type="lead_assigned",
+            recipient_email=lead.assigned_to.email,
+            subject=f"New Lead Assigned: {lead.contact_name}",
+            headline="New Lead Assigned to You",
+            body_html=(
+                f"<p>Hello {lead.assigned_to.full_name},</p>"
+                f"<p>You have been assigned a new lead:</p>"
+                f"<ul><li><strong>Contact:</strong> {lead.contact_name}</li>"
+                f"<li><strong>Company:</strong> {lead.company_name or 'Individual'}</li>"
+                f"<li><strong>Service Interest:</strong> {lead.service_interest or 'General'}</li></ul>"
+            ),
+            cta_text="View Leads in BizFlow",
+            cta_url=f"{APP_BASE_URL}/",
+            idempotency_key=f"lead_assigned:{lead.id}:{lead.assigned_to_id}",
+        )
 
     return lead
 
@@ -108,11 +128,30 @@ def update_lead(lead_id: int, lead_in: LeadUpdate, db: Session = Depends(get_db)
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
     
+    old_assigned_to_id = lead.assigned_to_id
     update_data = lead_in.dict(exclude_unset=True)
     for field, val in update_data.items():
         setattr(lead, field, val)
     lead.updated_at = datetime.utcnow()
     db.commit()
+    db.refresh(lead)
+    if lead.assigned_to_id and lead.assigned_to_id != old_assigned_to_id and lead.assigned_to and lead.assigned_to.email:
+        send_event_email(
+            db=db,
+            event_type="lead_assigned",
+            recipient_email=lead.assigned_to.email,
+            subject=f"Lead Assigned: {lead.contact_name}",
+            headline="Lead Assigned to You",
+            body_html=(
+                f"<p>Hello {lead.assigned_to.full_name},</p>"
+                f"<p>A lead has been assigned to you:</p>"
+                f"<ul><li><strong>Contact:</strong> {lead.contact_name}</li>"
+                f"<li><strong>Company:</strong> {lead.company_name or 'Individual'}</li></ul>"
+            ),
+            cta_text="View Leads in BizFlow",
+            cta_url=f"{APP_BASE_URL}/",
+            idempotency_key=f"lead_assigned:{lead.id}:{lead.assigned_to_id}",
+        )
     db.refresh(lead)
     return lead
 
@@ -399,6 +438,20 @@ def create_customer_portal_access(
         existing_cust_user.is_active = True
         existing_cust_user.hashed_password = get_password_hash(raw_password)
         db.commit()
+        send_event_email(
+            db=db,
+            event_type="portal_invite",
+            recipient_email=existing_cust_user.email,
+            subject="Your Client Portal Access Has Been Restored",
+            headline="Welcome Back to the Client Portal",
+            body_html=(
+                f"<p>Hello {cust.contact_person},</p>"
+                f"<p>Your Client Portal access for <strong>{cust.company_name}</strong> has been activated.</p>"
+                f"<p><strong>Login Email:</strong> {existing_cust_user.email}</p>"
+            ),
+            cta_text="Open Client Portal",
+            cta_url=f"{APP_BASE_URL}/",
+        )
         return {
             "message": f"Client Portal access restored for {cust.company_name}",
             "email": existing_cust_user.email,
@@ -424,6 +477,22 @@ def create_customer_portal_access(
     )
     db.add(portal_user)
     db.commit()
+    send_event_email(
+        db=db,
+        event_type="portal_invite",
+        recipient_email=portal_user.email,
+        subject="You Are Invited to the BizFlow Client Portal",
+        headline="Client Portal Access Created",
+        body_html=(
+            f"<p>Hello {cust.contact_person},</p>"
+            f"<p>Your Client Portal account for <strong>{cust.company_name}</strong> is ready.</p>"
+            f"<p><strong>Login Email:</strong> {portal_user.email}</p>"
+            f"<p>Please sign in and change your password from the top-right menu.</p>"
+        ),
+        cta_text="Sign In to Client Portal",
+        cta_url=f"{APP_BASE_URL}/",
+        idempotency_key=f"portal_invite:{cust.id}:{portal_user.id}",
+    )
     return {
         "message": f"Client Portal access created for {cust.company_name}",
         "email": portal_user.email,
@@ -441,6 +510,18 @@ def revoke_customer_portal_access(
         raise HTTPException(status_code=404, detail="No active portal access found for this customer")
     portal_user.is_active = False
     db.commit()
+    send_event_email(
+        db=db,
+        event_type="portal_revoked",
+        recipient_email=portal_user.email,
+        subject="Client Portal Access Revoked",
+        headline="Your Client Portal Access Has Been Revoked",
+        body_html=(
+            f"<p>Hello {portal_user.full_name},</p>"
+            f"<p>Your access to the Client Portal has been revoked by an administrator. "
+            f"Please contact support if you believe this is an error.</p>"
+        ),
+    )
     return {"message": "Client Portal access revoked"}
 
 
@@ -455,6 +536,19 @@ def restore_customer_portal_access(
         raise HTTPException(status_code=404, detail="No portal account found for this customer")
     portal_user.is_active = True
     db.commit()
+    send_event_email(
+        db=db,
+        event_type="portal_invite",
+        recipient_email=portal_user.email,
+        subject="Your Client Portal Access Has Been Restored",
+        headline="Client Portal Access Restored",
+        body_html=(
+            f"<p>Hello {portal_user.full_name},</p>"
+            f"<p>Your Client Portal access has been restored. You can now sign in with your existing credentials.</p>"
+        ),
+        cta_text="Sign In to Client Portal",
+        cta_url=f"{APP_BASE_URL}/",
+    )
     return {"message": "Client Portal access restored"}
 
 # ----------------- FOLLOW-UPS -----------------

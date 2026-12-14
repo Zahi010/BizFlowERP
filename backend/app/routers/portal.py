@@ -11,8 +11,9 @@ from app.models import (
     Document, Invoice, Quotation, Payment, Notification
 )
 from app.auth import get_current_user, verify_password, get_password_hash
-from app.config import DOCUMENTS_DIR
+from app.config import DOCUMENTS_DIR, APP_BASE_URL
 from app.services.storage_service import upload_bytes_to_supabase
+from app.services.email_service import send_event_email
 
 router = APIRouter(prefix="/api/portal", tags=["Client Portal"])
 
@@ -244,6 +245,26 @@ def create_portal_service_request(
     db.add(hist)
     db.commit()
 
+    for fu in finance_users:
+        if fu.email:
+            send_event_email(
+                db=db,
+                event_type="utr_submitted",
+                recipient_email=fu.email,
+                subject=f"UTR Payment Submitted: {inv.invoice_number}",
+                headline="Client UTR Payment Submitted for Verification",
+                body_html=(
+                    f"<p>Hello {fu.full_name},</p>"
+                    f"<p><strong>{customer.company_name}</strong> submitted a UTR payment confirmation:</p>"
+                    f"<ul><li><strong>Invoice:</strong> {inv.invoice_number}</li>"
+                    f"<li><strong>Amount:</strong> ₹{amount:,.2f}</li>"
+                    f"<li><strong>UTR / Reference:</strong> {utr_ref}</li></ul>"
+                ),
+                cta_text="Review in Finance",
+                cta_url=f"{APP_BASE_URL}/",
+                idempotency_key=f"utr_submitted:{inv.id}:{utr_ref}:{fu.id}",
+            )
+
     return {
         "message": "Service application request submitted successfully.",
         "application_number": app.application_number,
@@ -474,6 +495,26 @@ def submit_payment_utr(
         ))
     db.commit()
 
+    for fu in finance_users:
+        if fu.email:
+            send_event_email(
+                db=db,
+                event_type="utr_submitted",
+                recipient_email=fu.email,
+                subject=f"UTR Payment Submitted: {inv.invoice_number}",
+                headline="Client UTR Payment Submitted for Verification",
+                body_html=(
+                    f"<p>Hello {fu.full_name},</p>"
+                    f"<p><strong>{customer.company_name}</strong> submitted a UTR payment confirmation:</p>"
+                    f"<ul><li><strong>Invoice:</strong> {inv.invoice_number}</li>"
+                    f"<li><strong>Amount:</strong> ₹{amount:,.2f}</li>"
+                    f"<li><strong>UTR / Reference:</strong> {utr_ref}</li></ul>"
+                ),
+                cta_text="Review in Finance",
+                cta_url=f"{APP_BASE_URL}/",
+                idempotency_key=f"utr_submitted:{inv.id}:{utr_ref}:{fu.id}",
+            )
+
     return {
         "message": f"Payment confirmation for ₹{amount:,.2f} submitted successfully! Your compliance accounting officer will verify the transaction UTR.",
         "invoice_number": inv.invoice_number,
@@ -552,4 +593,16 @@ def change_portal_password(
 
     current_user.hashed_password = get_password_hash(new_password)
     db.commit()
+    send_event_email(
+        db=db,
+        event_type="password_reset",
+        recipient_email=current_user.email,
+        subject="Your BizFlow Password Was Changed",
+        headline="Password Updated Successfully",
+        body_html=(
+            f"<p>Hello {current_user.full_name},</p>"
+            f"<p>Your BizFlow account password was just updated. If you did not make this change, "
+            f"please contact your administrator immediately.</p>"
+        ),
+    )
     return {"message": "Password updated successfully."}

@@ -242,6 +242,11 @@ export const notificationsApi = {
 export const settingsApi = {
   getCompany: () => cachedGet('/api/settings/company'),
   updateCompany: (data: any) => api.put('/api/settings/company', data),
+  getEmailPreferences: () => api.get('/api/settings/email-preferences'),
+  updateEmailPreferences: (preferences: Record<string, boolean>) =>
+    api.put('/api/settings/email-preferences', { preferences }),
+  getEmailLogs: (limit = 30) => api.get('/api/settings/email-logs', { params: { limit } }),
+  sendTestEmail: (to_email: string) => api.post('/api/settings/test-email', { to_email }),
 };
 
 // Client Portal API

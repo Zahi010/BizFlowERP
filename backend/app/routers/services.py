@@ -6,13 +6,15 @@ from sqlalchemy import or_, desc, func
 from app.database import get_db
 from app.models import (
     ServiceCategory, ServiceApplication, ApplicationStatusHistory,
-    Customer, Employee, Document, Notification, User
+    Customer, Employee, Document, Notification, User, Role
 )
 from app.schemas import (
     ServiceCategoryCreate, ServiceCategoryResponse,
     ServiceApplicationCreate, ServiceApplicationUpdate, ServiceApplicationResponse
 )
 from app.auth import get_current_user, require_roles, require_staff_user
+from app.config import APP_BASE_URL
+from app.services.email_service import send_event_email
 
 router = APIRouter(prefix="/api/services", tags=["Service Management"])
 
@@ -283,6 +285,48 @@ def create_application(app_in: ServiceApplicationCreate, db: Session = Depends(g
 
     db.commit()
     db.refresh(app_obj)
+
+    # Email: New service application -> Administrator
+    admins = db.query(User).join(Role).filter(Role.name.in_(["Super Admin", "Administrator"]), User.is_active == True).all()
+    for admin in admins:
+        if admin.email:
+            send_event_email(
+                db=db,
+                event_type="new_application",
+                recipient_email=admin.email,
+                subject=f"New Service Application: {app_obj.application_number}",
+                headline="New Service Application Created",
+                body_html=(
+                    f"<p>Hello {admin.full_name},</p>"
+                    f"<p>A new service application has been created:</p>"
+                    f"<ul><li><strong>Application #:</strong> {app_obj.application_number}</li>"
+                    f"<li><strong>Service:</strong> {app_obj.service_name}</li>"
+                    f"<li><strong>Status:</strong> {app_obj.status}</li></ul>"
+                ),
+                cta_text="View Application",
+                cta_url=f"{APP_BASE_URL}/",
+                idempotency_key=f"new_application:{app_obj.id}:{admin.id}",
+            )
+
+    # Email: Case assigned -> Consultant
+    if app_obj.assigned_to and app_obj.assigned_to.email:
+        send_event_email(
+            db=db,
+            event_type="case_assigned",
+            recipient_email=app_obj.assigned_to.email,
+            subject=f"Case Assigned: {app_obj.application_number}",
+            headline="Service Application Assigned to You",
+            body_html=(
+                f"<p>Hello {app_obj.assigned_to.full_name},</p>"
+                f"<p>You have been assigned a new service application:</p>"
+                f"<ul><li><strong>Application #:</strong> {app_obj.application_number}</li>"
+                f"<li><strong>Service:</strong> {app_obj.service_name}</li></ul>"
+            ),
+            cta_text="Open Case in BizFlow",
+            cta_url=f"{APP_BASE_URL}/",
+            idempotency_key=f"case_assigned:{app_obj.id}:{app_obj.assigned_to_id}",
+        )
+
     return app_obj
 
 @router.put("/applications/{app_id}")
@@ -292,6 +336,7 @@ def update_application(app_id: int, app_in: ServiceApplicationUpdate, db: Sessio
         raise HTTPException(status_code=404, detail="Service application not found")
 
     old_status = app_obj.status
+    old_assigned_to_id = app_obj.assigned_to_id
     update_data = app_in.dict(exclude_unset=True)
     status_comment = update_data.pop("status_comment", None)
 
@@ -327,6 +372,40 @@ def update_application(app_id: int, app_in: ServiceApplicationUpdate, db: Sessio
     app_obj.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(app_obj)
+
+    if app_obj.status != old_status and app_obj.customer and app_obj.customer.email:
+        send_event_email(
+            db=db,
+            event_type="application_status",
+            recipient_email=app_obj.customer.email,
+            subject=f"Application {app_obj.application_number} Status: {app_obj.status}",
+            headline="Service Application Status Updated",
+            body_html=(
+                f"<p>Hello {app_obj.customer.contact_person},</p>"
+                f"<p>Your service application <strong>{app_obj.application_number}</strong> ({app_obj.service_name}) "
+                f"has been updated from <strong>{old_status}</strong> to <strong>{app_obj.status}</strong>.</p>"
+            ),
+            cta_text="View in Client Portal",
+            cta_url=f"{APP_BASE_URL}/",
+            idempotency_key=f"app_status:{app_obj.id}:{app_obj.status}",
+        )
+
+    if app_obj.assigned_to_id and app_obj.assigned_to_id != old_assigned_to_id and app_obj.assigned_to and app_obj.assigned_to.email:
+        send_event_email(
+            db=db,
+            event_type="case_assigned",
+            recipient_email=app_obj.assigned_to.email,
+            subject=f"Case Assigned: {app_obj.application_number}",
+            headline="Service Application Assigned to You",
+            body_html=(
+                f"<p>Hello {app_obj.assigned_to.full_name},</p>"
+                f"<p>Service application <strong>{app_obj.application_number}</strong> ({app_obj.service_name}) has been assigned to you.</p>"
+            ),
+            cta_text="Open Case in BizFlow",
+            cta_url=f"{APP_BASE_URL}/",
+            idempotency_key=f"case_assigned:{app_obj.id}:{app_obj.assigned_to_id}",
+        )
+
     return app_obj
 
 @router.delete("/applications/{app_id}")

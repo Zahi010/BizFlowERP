@@ -405,3 +405,29 @@ class CompanySetting(Base):
     invoice_terms = Column(Text, default="1. Payment is due within 15 days of invoice date.\n2. Please quote invoice number in bank transfer reference.\n3. Late payments may attract interest at 1.5% per month.")
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class EmailPreference(Base):
+    __tablename__ = "email_preferences"
+
+    id = Column(Integer, primary_key=True, index=True)
+    event_type = Column(String(60), unique=True, index=True, nullable=False)
+    label = Column(String(120), nullable=False)
+    recipient_role = Column(String(60), nullable=False)
+    is_enabled = Column(Boolean, default=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class EmailLog(Base):
+    __tablename__ = "email_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    recipient_email = Column(String(150), nullable=False, index=True)
+    subject = Column(String(255), nullable=False)
+    event_type = Column(String(60), nullable=False, index=True)
+    idempotency_key = Column(String(180), unique=True, nullable=True, index=True)
+    status = Column(String(20), default="pending", index=True)  # "pending", "sent", "failed"
+    attempts = Column(Integer, default=0)
+    error_message = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    sent_at = Column(DateTime, nullable=True)

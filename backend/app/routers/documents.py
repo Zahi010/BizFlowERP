@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, desc
 from app.database import get_db
 from app.models import Document, Customer, ServiceApplication, User, Notification, CompanySetting
-from app.config import DOCUMENTS_DIR
+from app.config import DOCUMENTS_DIR, APP_BASE_URL
 from app.auth import get_current_user, get_current_user_flexible, require_staff_user
+from app.services.email_service import send_event_email
 from app.services.pdf_service import generate_document_pdf
 from app.services.storage_service import (
     upload_bytes_to_supabase,
@@ -259,6 +260,23 @@ def update_verification_status(
     doc.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(doc)
+    if doc.verification_status in ("Verified", "Rejected") and doc.customer and doc.customer.email:
+        send_event_email(
+            db=db,
+            event_type="document_status",
+            recipient_email=doc.customer.email,
+            subject=f"Document {doc.verification_status}: {doc.title}",
+            headline=f"Document {doc.verification_status}",
+            body_html=(
+                f"<p>Hello {doc.customer.contact_person},</p>"
+                f"<p>Your document <strong>{doc.title}</strong> ({doc.category}) has been marked as "
+                f"<strong>{doc.verification_status}</strong>.</p>"
+                f"{f'<p><strong>Notes:</strong> {doc.notes}</p>' if doc.notes else ''}"
+            ),
+            cta_text="View Documents in Portal",
+            cta_url=f"{APP_BASE_URL}/",
+            idempotency_key=f"doc_status:{doc.id}:{doc.verification_status}",
+        )
     return {"message": "Document verification status updated", "status": doc.verification_status}
 
 @router.delete("/{doc_id}")

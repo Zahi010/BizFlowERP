@@ -15,7 +15,13 @@ import { CompanySetting, ServiceCategory } from '../types';
 import { Modal } from '../components/common/Modal';
 
 export const SettingsView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'company' | 'categories'>('company');
+  const [activeTab, setActiveTab] = useState<'company' | 'categories' | 'email'>('company');
+  const [emailPrefs, setEmailPrefs] = useState<any[]>([]);
+  const [emailLogs, setEmailLogs] = useState<any[]>([]);
+  const [testEmailAddr, setTestEmailAddr] = useState('');
+  const [testEmailStatus, setTestEmailStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [testingEmail, setTestingEmail] = useState(false);
+  const [savingPrefs, setSavingPrefs] = useState(false);
   const [company, setCompany] = useState<CompanySetting | null>(null);
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
   const [saving, setSaving] = useState(false);
@@ -119,6 +125,28 @@ export const SettingsView: React.FC = () => {
             }`}
           >
             Service Categories
+          </button>
+          <button
+            onClick={async () => {
+              setActiveTab('email');
+              try {
+                const [pRes, lRes] = await Promise.all([
+                  settingsApi.getEmailPreferences(),
+                  settingsApi.getEmailLogs(25),
+                ]);
+                setEmailPrefs(pRes.data);
+                setEmailLogs(lRes.data);
+              } catch {
+                // Non-admin users won't see email settings
+              }
+            }}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+              activeTab === 'email'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            Email Notifications
           </button>
         </div>
       </div>
@@ -465,6 +493,165 @@ export const SettingsView: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      {activeTab === 'email' && (
+        <div className="space-y-6">
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">SMTP Test Email</h3>
+                <p className="text-xs text-slate-500">Verify Gmail SMTP connectivity using your configured App Password.</p>
+              </div>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!testEmailAddr.trim()) return;
+                setTestingEmail(true);
+                setTestEmailStatus(null);
+                try {
+                  const res = await settingsApi.sendTestEmail(testEmailAddr.trim());
+                  setTestEmailStatus({ ok: true, msg: res.data.message });
+                  const lRes = await settingsApi.getEmailLogs(25);
+                  setEmailLogs(lRes.data);
+                } catch (err: any) {
+                  setTestEmailStatus({ ok: false, msg: err.response?.data?.detail || 'Failed to send test email' });
+                } finally {
+                  setTestingEmail(false);
+                }
+              }}
+              className="flex flex-col sm:flex-row gap-2"
+            >
+              <input
+                type="email"
+                required
+                value={testEmailAddr}
+                onChange={(e) => setTestEmailAddr(e.target.value)}
+                placeholder="Enter recipient email (e.g. admin@example.com)"
+                className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+              <button
+                type="submit"
+                disabled={testingEmail}
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold"
+              >
+                {testingEmail ? 'Sending...' : 'Send Test Email'}
+              </button>
+            </form>
+            {testEmailStatus && (
+              <div
+                className={`p-2.5 rounded-lg text-xs border ${
+                  testEmailStatus.ok
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-rose-50 border-rose-200 text-rose-700'
+                }`}
+              >
+                {testEmailStatus.msg}
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Email Notification Preferences</h3>
+                <p className="text-xs text-slate-500">Enable or disable automated emails per business event.</p>
+              </div>
+              <button
+                type="button"
+                disabled={savingPrefs}
+                onClick={async () => {
+                  setSavingPrefs(true);
+                  try {
+                    const map: Record<string, boolean> = {};
+                    emailPrefs.forEach((p) => {
+                      map[p.event_type] = !!p.is_enabled;
+                    });
+                    const res = await settingsApi.updateEmailPreferences(map);
+                    setEmailPrefs(res.data);
+                  } finally {
+                    setSavingPrefs(false);
+                  }
+                }}
+                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold"
+              >
+                {savingPrefs ? 'Saving...' : 'Save Preferences'}
+              </button>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {emailPrefs.map((pref) => (
+                <label key={pref.event_type} className="py-2.5 flex items-center justify-between cursor-pointer">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-800">{pref.label}</div>
+                    <div className="text-[11px] text-slate-500">Recipient: {pref.recipient_role}</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={!!pref.is_enabled}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setEmailPrefs((prev) =>
+                        prev.map((item) =>
+                          item.event_type === pref.event_type ? { ...item, is_enabled: checked } : item
+                        )
+                      );
+                    }}
+                    className="w-4 h-4 text-blue-600 rounded border-slate-300"
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-3">
+            <h3 className="text-sm font-bold text-slate-900">Recent Email Delivery Logs</h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500">
+                    <th className="py-2 pr-3 font-semibold">Recipient</th>
+                    <th className="py-2 pr-3 font-semibold">Event</th>
+                    <th className="py-2 pr-3 font-semibold">Subject</th>
+                    <th className="py-2 pr-3 font-semibold">Status</th>
+                    <th className="py-2 font-semibold">Attempts</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {emailLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-4 text-center text-slate-400">
+                        No email logs yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    emailLogs.map((log) => (
+                      <tr key={log.id}>
+                        <td className="py-2 pr-3 text-slate-700">{log.recipient_email}</td>
+                        <td className="py-2 pr-3 font-mono text-[11px] text-slate-500">{log.event_type}</td>
+                        <td className="py-2 pr-3 text-slate-800">{log.subject}</td>
+                        <td className="py-2 pr-3">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              log.status === 'sent'
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : log.status === 'failed'
+                                ? 'bg-rose-100 text-rose-700'
+                                : 'bg-amber-100 text-amber-700'
+                            }`}
+                          >
+                            {log.status}
+                          </span>
+                        </td>
+                        <td className="py-2 text-slate-600">{log.attempts}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

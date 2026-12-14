@@ -7,6 +7,8 @@ from app.database import get_db
 from app.models import Employee, Role, User, Task, ServiceApplication, Lead
 from app.schemas import EmployeeCreate, EmployeeUpdate, TaskCreate
 from app.auth import get_current_user, require_roles, require_staff_user, get_password_hash
+from app.config import APP_BASE_URL
+from app.services.email_service import send_event_email
 
 router = APIRouter(prefix="/api/employees", tags=["Employee Management"], dependencies=[Depends(require_staff_user)])
 
@@ -111,6 +113,24 @@ def create_employee(emp_in: EmployeeCreate, db: Session = Depends(get_db), curre
     db.add(emp)
     db.commit()
     db.refresh(emp)
+    if emp.email:
+        send_event_email(
+            db=db,
+            event_type="staff_created",
+            recipient_email=emp.email,
+            subject="Welcome to BizFlow ERP - Your Staff Account is Ready",
+            headline="Welcome to BizFlow ERP",
+            body_html=(
+                f"<p>Hello {emp.full_name},</p>"
+                f"<p>Your staff account has been created in BizFlow ERP.</p>"
+                f"<ul><li><strong>Email:</strong> {emp.email}</li>"
+                f"<li><strong>Department:</strong> {emp.department or 'General'}</li>"
+                f"<li><strong>Designation:</strong> {emp.designation or 'Staff'}</li></ul>"
+            ),
+            cta_text="Sign In to BizFlow ERP",
+            cta_url=f"{APP_BASE_URL}/",
+            idempotency_key=f"staff_created:{emp.id}",
+        )
     return emp
 
 @router.post("/{emp_id}/toggle-freeze")
