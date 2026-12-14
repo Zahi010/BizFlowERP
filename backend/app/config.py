@@ -74,5 +74,5 @@ SMTP_USER = os.getenv("SMTP_USER", "").strip()
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "").strip()
 SMTP_FROM_NAME = os.getenv("SMTP_FROM_NAME", "BizFlow ERP").strip()
 SMTP_FROM_EMAIL = os.getenv("SMTP_FROM_EMAIL", "").strip() or SMTP_USER
-APP_BASE_URL = os.getenv("APP_BASE_URL", "http://127.0.0.1:5173").strip().rstrip("/")
+APP_BASE_URL = os.getenv("APP_BASE_URL", "https://bizflowerp.vercel.app").strip().rstrip("/")
 
