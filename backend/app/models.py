@@ -156,8 +156,6 @@ class ServiceCategory(Base):
     base_fee = Column(Float, default=0.0)
     default_turnaround_days = Column(Integer, default=7)
     is_active = Column(Boolean, default=True)
-    failed_login_attempts = Column(Integer, default=0)
-    is_locked = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
