@@ -42,7 +42,14 @@ def get_documents(
     if current_user.role and current_user.role.name == "Consultant":
         emp_id = current_user.employee.id if current_user.employee else -1
         assigned_app_ids = db.query(ServiceApplication.id).filter(ServiceApplication.assigned_to_id == emp_id)
-        query = query.filter(or_(Document.uploaded_by_id == current_user.id, Document.application_id.in_(assigned_app_ids)))
+        assigned_cust_ids = db.query(ServiceApplication.customer_id).filter(ServiceApplication.assigned_to_id == emp_id)
+        query = query.filter(
+            or_(
+                Document.uploaded_by_id == current_user.id,
+                Document.application_id.in_(assigned_app_ids),
+                Document.customer_id.in_(assigned_cust_ids),
+            )
+        )
 
     if search:
         search_filter = f"%{search}%"

@@ -86,13 +86,15 @@ def get_dashboard_stats(
     if current_user.role and current_user.role.name == "Consultant":
         emp_id = current_user.employee.id if current_user.employee else -1
         assigned_app_ids = db.query(ServiceApplication.id).filter(ServiceApplication.assigned_to_id == emp_id)
-        pending_q = pending_q.filter(Invoice.application_id.in_(assigned_app_ids))
+        assigned_cust_ids = db.query(ServiceApplication.customer_id).filter(ServiceApplication.assigned_to_id == emp_id)
+        pending_q = pending_q.filter(or_(Invoice.application_id.in_(assigned_app_ids), Invoice.customer_id.in_(assigned_cust_ids)))
     pending_payments_val = pending_q.scalar()
 
     # 6. Total Revenue & Expenses (strictly bounded to the requested period; scoped for Consultant)
     if is_consultant:
         assigned_app_ids = db.query(ServiceApplication.id).filter(ServiceApplication.assigned_to_id == emp_id)
-        assigned_inv_ids = db.query(Invoice.id).filter(Invoice.application_id.in_(assigned_app_ids))
+        assigned_cust_ids = db.query(ServiceApplication.customer_id).filter(ServiceApplication.assigned_to_id == emp_id)
+        assigned_inv_ids = db.query(Invoice.id).filter(or_(Invoice.application_id.in_(assigned_app_ids), Invoice.customer_id.in_(assigned_cust_ids)))
         total_revenue_val = db.query(func.coalesce(func.sum(Payment.amount), 0.0)).filter(
             Payment.invoice_id.in_(assigned_inv_ids),
             Payment.payment_date >= start_date,
@@ -199,7 +201,8 @@ def get_dashboard_stats(
     )
     if is_consultant:
         assigned_app_ids = db.query(ServiceApplication.id).filter(ServiceApplication.assigned_to_id == emp_id)
-        assigned_inv_ids = db.query(Invoice.id).filter(Invoice.application_id.in_(assigned_app_ids))
+        assigned_cust_ids = db.query(ServiceApplication.customer_id).filter(ServiceApplication.assigned_to_id == emp_id)
+        assigned_inv_ids = db.query(Invoice.id).filter(or_(Invoice.application_id.in_(assigned_app_ids), Invoice.customer_id.in_(assigned_cust_ids)))
         rp_q = rp_q.filter(Payment.invoice_id.in_(assigned_inv_ids))
     recent_payments = rp_q.order_by(desc(Payment.payment_date), desc(Payment.id)).limit(5).all()
     recent_payments_data = [

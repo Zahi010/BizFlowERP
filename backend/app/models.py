@@ -295,6 +295,7 @@ class Invoice(Base):
     notes = Column(Text, nullable=True)
     payment_terms = Column(Text, nullable=True)
     pdf_path = Column(String(255), nullable=True)
+    utr_proof_url = Column(String(500), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -330,6 +331,8 @@ class Payment(Base):
     payment_method = Column(String(50), default="Bank Transfer / NEFT")  # "Bank Transfer / NEFT", "RTGS", "UPI", "Cheque", "Credit Card", "Cash"
     transaction_reference = Column(String(100), nullable=True)
     notes = Column(Text, nullable=True)
+    proof_url = Column(String(500), nullable=True)
+    proof_hash = Column(String(64), nullable=True, index=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

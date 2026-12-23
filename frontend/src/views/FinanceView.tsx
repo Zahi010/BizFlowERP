@@ -25,7 +25,7 @@ import {
   Scale,
   PieChart,
 } from 'lucide-react';
-import { financeApi, crmApi, servicesApi, downloadFileBlob } from '../services/api';
+import { financeApi, crmApi, servicesApi, downloadFileBlob, default as api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { Invoice, Quotation, Payment, Expense, Customer, ServiceApplication, ProfitAndLossData } from '../types';
 import { Badge } from '../components/common/Badge';
@@ -71,6 +71,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
   const [isQuotationModalOpen, setIsQuotationModalOpen] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+  const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
 
   // Line Items Form State for Invoices / Quotations
@@ -337,8 +338,12 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await financeApi.recordPayment(paymentForm);
+      const res = await financeApi.recordPayment(paymentForm);
+      if (paymentProofFile && res.data?.id) {
+        await financeApi.uploadPaymentProof(res.data.id, paymentProofFile);
+      }
       setIsPaymentModalOpen(false);
+      setPaymentProofFile(null);
       loadData();
     } catch (err: any) {
       console.error(err);
@@ -611,6 +616,39 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                           >
                             <Download className="w-3.5 h-3.5" /> PDF
                           </a>
+                          {(inv as any).utr_proof_url && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  const res = await api.get(`/api/finance/invoices/${inv.id}/utr-proof`, { responseType: 'blob' });
+                                  window.open(URL.createObjectURL(res.data), '_blank');
+                                } catch {
+                                  alert('Could not load UTR proof');
+                                }
+                              }}
+                              className="px-2.5 py-1 bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-600 hover:text-white rounded text-[11px] font-semibold transition-colors inline-flex items-center gap-1"
+                            >
+                              View UTR
+                            </button>
+                          )}
+                          {canMutateFinance && inv.status === 'Processing' && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const reason = prompt('Reason for rejecting UTR (optional):') || undefined;
+                                try {
+                                  await financeApi.rejectInvoiceUtr(inv.id, reason);
+                                  loadData();
+                                } catch {
+                                  alert('Failed to reject UTR');
+                                }
+                              }}
+                              className="px-2.5 py-1 bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-600 hover:text-white rounded text-[11px] font-semibold transition-colors inline-flex items-center gap-1"
+                            >
+                              Reject UTR
+                            </button>
+                          )}
                           {canMutateFinance && inv.balance_due > 0 && (
                             <button
                               onClick={() => {
@@ -808,7 +846,25 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                       <td className="py-3 px-4 font-semibold text-slate-900">{p.customer_name}</td>
                       <td className="py-3 px-4 text-slate-600">{p.payment_method}</td>
                       <td className="py-3 px-4 font-mono text-slate-500">
-                        {p.transaction_reference || 'N/A'}
+                        <div className="flex items-center gap-2">
+                          <span>{p.transaction_reference || 'N/A'}</span>
+                          {(p as any).proof_url && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  const res = await api.get(`/api/finance/payments/${p.id}/proof`, { responseType: 'blob' });
+                                  window.open(URL.createObjectURL(res.data), '_blank');
+                                } catch {
+                                  alert('Could not load payment proof');
+                                }
+                              }}
+                              className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-600 hover:text-white text-[10px] font-semibold transition-colors"
+                            >
+                              View Proof
+                            </button>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-4 text-slate-600">{p.payment_date}</td>
                       <td className="py-3 px-4 font-bold text-emerald-600 text-right">
@@ -1734,6 +1790,18 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-hidden focus:border-blue-500 uppercase font-mono"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Payment Screenshot / Proof (Optional)
+            </label>
+            <input
+              type="file"
+              accept="image/*,.pdf"
+              onChange={(e) => setPaymentProofFile(e.target.files?.[0] || null)}
+              className="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-100 file:text-slate-700 file:font-semibold hover:file:bg-slate-200"
+            />
           </div>
 
           <div className="flex justify-end space-x-2 pt-3 border-t border-slate-100">

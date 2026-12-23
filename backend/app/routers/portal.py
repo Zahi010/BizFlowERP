@@ -1,5 +1,6 @@
 import os
 import shutil
+import hashlib
 from datetime import datetime, date
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form, status
@@ -360,6 +361,51 @@ def upload_portal_document(
     db.commit()
     db.refresh(doc)
 
+    # Notify assigned consultant(s) + Administrators (in-app & email)
+    staff_users = {}
+    assigned_apps = db.query(ServiceApplication).options(joinedload(ServiceApplication.assigned_to)).filter(
+        ServiceApplication.customer_id == customer.id,
+        ServiceApplication.assigned_to_id.isnot(None)
+    ).all()
+    for a in assigned_apps:
+        if a.assigned_to and a.assigned_to.user_id:
+            u = db.query(User).filter(User.id == a.assigned_to.user_id, User.is_active == True).first()
+            if u:
+                staff_users[u.id] = u
+    admins = db.query(User).join(Role).filter(
+        Role.name.in_(["Super Admin", "Administrator"]),
+        User.is_active == True
+    ).all()
+    for adm in admins:
+        staff_users[adm.id] = adm
+
+    for su in staff_users.values():
+        db.add(Notification(
+            user_id=su.id,
+            title="Client Uploaded Document",
+            message=f"{customer.company_name} uploaded '{doc.title}' ({doc.category}) for verification.",
+            type="Document",
+            link_url="/documents"
+        ))
+        if su.email:
+            send_event_email(
+                db=db,
+                event_type="document_status",
+                recipient_email=su.email,
+                subject=f"New Client Document: {doc.title}",
+                headline="Client Uploaded a Document",
+                body_html=(
+                    f"<p>Hello {su.full_name},</p>"
+                    f"<p><strong>{customer.company_name}</strong> uploaded a new document for verification:</p>"
+                    f"<ul><li><strong>Title:</strong> {doc.title}</li>"
+                    f"<li><strong>Category:</strong> {doc.category}</li></ul>"
+                ),
+                cta_text="Review in Document Vault",
+                cta_url=f"{APP_BASE_URL}/",
+                idempotency_key=f"client_doc_upload:{doc.id}:{su.id}",
+            )
+    db.commit()
+
     return {
         "message": "Document uploaded successfully to your vault.",
         "document_code": doc.document_code,
@@ -461,6 +507,7 @@ def submit_payment_utr(
     payment_method: str = Form("Bank Transfer / NEFT"),
     transaction_reference: str = Form(...),
     notes: Optional[str] = Form(None),
+    screenshot: Optional[UploadFile] = File(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -469,6 +516,22 @@ def submit_payment_utr(
     if amount <= 0:
         raise HTTPException(status_code=400, detail="Payment amount must be greater than zero.")
     utr_ref = transaction_reference.strip()
+    if not screenshot or not screenshot.filename:
+        raise HTTPException(status_code=400, detail="Payment screenshot/proof is required.")
+    raw_bytes = screenshot.file.read()
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Payment screenshot/proof file is empty.")
+    file_hash = hashlib.sha256(raw_bytes).hexdigest()
+    if db.query(Payment.id).filter(Payment.transaction_reference == utr_ref).first():
+        raise HTTPException(status_code=400, detail="This UTR reference has already been submitted.")
+    if db.query(Payment.id).filter(Payment.proof_hash == file_hash).first():
+        raise HTTPException(status_code=400, detail="This payment screenshot has already been used.")
+    proof_path = f"payment_proofs/{customer.id}/{invoice_id}_{screenshot.filename}"
+    stored_uri = upload_bytes_to_supabase(
+        proof_path,
+        raw_bytes,
+        screenshot.content_type or "image/png",
+    )
     if not utr_ref:
         raise HTTPException(status_code=400, detail="Transaction UTR / Reference number is required.")
 
@@ -478,6 +541,8 @@ def submit_payment_utr(
     ).first()
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found or does not belong to your account.")
+    inv.utr_proof_url = stored_uri or proof_path
+    inv.status = "Processing"
 
     # Notify accounting and admin users
     finance_users = db.query(User).join(Role).filter(
@@ -606,3 +671,57 @@ def change_portal_password(
         ),
     )
     return {"message": "Password updated successfully."}
+
+
+@router.post("/quotations/{quotation_id}/respond")
+def respond_to_quotation(
+    quotation_id: int,
+    payload: dict,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    customer = get_effective_customer(current_user, db)
+    quot = db.query(Quotation).filter(
+        Quotation.id == quotation_id,
+        Quotation.customer_id == customer.id
+    ).first()
+    if not quot:
+        raise HTTPException(status_code=404, detail="Quotation not found")
+
+    action = (payload.get("action") or "").strip().lower()
+    if action not in ("accept", "reject"):
+        raise HTTPException(status_code=400, detail="Action must be 'accept' or 'reject'")
+
+    quot.status = "Accepted" if action == "accept" else "Rejected"
+    quot.updated_at = datetime.utcnow()
+
+    staff_users = db.query(User).join(Role).filter(
+        Role.name.in_(["Super Admin", "Administrator", "Accountant"]),
+        User.is_active == True
+    ).all()
+    for su in staff_users:
+        db.add(Notification(
+            user_id=su.id,
+            title=f"Proposal {quot.status}: {quot.quotation_number}",
+            message=f"{customer.company_name} has {quot.status.lower()} quotation {quot.quotation_number} (₹{quot.grand_total:,.2f}).",
+            type="Finance",
+            link_url="/finance"
+        ))
+        if su.email:
+            send_event_email(
+                db=db,
+                event_type="quotation_generated",
+                recipient_email=su.email,
+                subject=f"Quotation {quot.quotation_number} {quot.status} by Client",
+                headline=f"Client {quot.status} Proposal {quot.quotation_number}",
+                body_html=(
+                    f"<p>Hello {su.full_name},</p>"
+                    f"<p><strong>{customer.company_name}</strong> has <strong>{quot.status.lower()}</strong> "
+                    f"quotation <strong>{quot.quotation_number}</strong> (₹{quot.grand_total:,.2f}).</p>"
+                ),
+                cta_text="View in Finance",
+                cta_url=f"{APP_BASE_URL}/",
+                idempotency_key=f"quot_resp:{quot.id}:{quot.status}:{su.id}",
+            )
+    db.commit()
+    return {"id": quot.id, "status": quot.status}

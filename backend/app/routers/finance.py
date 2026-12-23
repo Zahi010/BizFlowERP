@@ -2,8 +2,8 @@ import os
 import re
 from datetime import datetime, date, timedelta
 from typing import Optional, List
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, status, UploadFile, File
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, desc, func
 from app.database import get_db
@@ -11,7 +11,7 @@ from app.config import APP_BASE_URL
 from app.services.email_service import send_event_email
 from app.models import (
     Quotation, QuotationItem, Invoice, InvoiceItem, Payment, Expense,
-    Customer, ServiceApplication, ServiceCategory, CompanySetting, User, Lead
+    Customer, ServiceApplication, ServiceCategory, CompanySetting, User, Lead, Notification
 )
 from app.schemas import (
     QuotationCreate, QuotationResponse,
@@ -37,7 +37,8 @@ def get_quotations(
     if current_user.role and current_user.role.name == "Consultant":
         emp_id = current_user.employee.id if current_user.employee else -1
         assigned_lead_ids = db.query(Lead.id).filter(Lead.assigned_to_id == emp_id)
-        query = query.filter(Quotation.lead_id.in_(assigned_lead_ids))
+        assigned_cust_ids = db.query(ServiceApplication.customer_id).filter(ServiceApplication.assigned_to_id == emp_id)
+        query = query.filter(or_(Quotation.lead_id.in_(assigned_lead_ids), Quotation.customer_id.in_(assigned_cust_ids)))
     if customer_id:
         query = query.filter(Quotation.customer_id == customer_id)
     if status and status != "All":
@@ -170,6 +171,17 @@ def create_quotation(
     except Exception as e:
         print(f"Error generating quotation PDF: {e}")
 
+    if quotation.customer:
+        client_user = db.query(User).filter(User.customer_id == quotation.customer_id, User.is_active == True).first()
+        if client_user:
+            db.add(Notification(
+                user_id=client_user.id,
+                title=f"New Proposal: {quotation.quotation_number}",
+                message=f"A new quotation {quotation.quotation_number} for ₹{quotation.grand_total:,.2f} is ready in your portal.",
+                type="Finance",
+                link_url="/quotations"
+            ))
+            db.commit()
     if quotation.customer and quotation.customer.email:
         send_event_email(
             db=db,
@@ -327,6 +339,7 @@ def convert_quotation_to_invoice(
         "balance_due": invoice.balance_due,
         "status": invoice.status,
         "pdf_url": f"/api/finance/invoices/{invoice.id}/pdf",
+        "utr_proof_url": invoice.utr_proof_url,
         "message": f"Quotation {q.quotation_number} successfully converted to Invoice {invoice.invoice_number}"
     }
 
@@ -362,7 +375,8 @@ def get_invoices(
     if current_user.role and current_user.role.name == "Consultant":
         emp_id = current_user.employee.id if current_user.employee else -1
         assigned_app_ids = db.query(ServiceApplication.id).filter(ServiceApplication.assigned_to_id == emp_id)
-        query = query.filter(Invoice.application_id.in_(assigned_app_ids))
+        assigned_cust_ids = db.query(ServiceApplication.customer_id).filter(ServiceApplication.assigned_to_id == emp_id)
+        query = query.filter(or_(Invoice.application_id.in_(assigned_app_ids), Invoice.customer_id.in_(assigned_cust_ids)))
     if search:
         search_filter = f"%{search}%"
         query = query.join(Customer).filter(
@@ -398,6 +412,7 @@ def get_invoices(
             "status": inv.status,
             "items_count": len(inv.items),
             "pdf_available": bool(inv.pdf_path and os.path.exists(inv.pdf_path)),
+            "utr_proof_url": inv.utr_proof_url,
             "created_at": inv.created_at.isoformat()
         })
     return results
@@ -651,7 +666,8 @@ def get_payments(
     if current_user.role and current_user.role.name == "Consultant":
         emp_id = current_user.employee.id if current_user.employee else -1
         assigned_app_ids = db.query(ServiceApplication.id).filter(ServiceApplication.assigned_to_id == emp_id)
-        assigned_inv_ids = db.query(Invoice.id).filter(Invoice.application_id.in_(assigned_app_ids))
+        assigned_cust_ids = db.query(ServiceApplication.customer_id).filter(ServiceApplication.assigned_to_id == emp_id)
+        assigned_inv_ids = db.query(Invoice.id).filter(or_(Invoice.application_id.in_(assigned_app_ids), Invoice.customer_id.in_(assigned_cust_ids)))
         query = query.filter(Payment.invoice_id.in_(assigned_inv_ids))
     if invoice_id:
         query = query.filter(Payment.invoice_id == invoice_id)
@@ -673,6 +689,7 @@ def get_payments(
             "payment_method": p.payment_method,
             "transaction_reference": p.transaction_reference,
             "notes": p.notes,
+            "proof_url": p.proof_url,
             "created_at": p.created_at.isoformat()
         })
     return results
@@ -763,6 +780,101 @@ def record_payment(
         "transaction_reference": payment.transaction_reference,
         "notes": payment.notes
     }
+
+
+@router.post("/payments/{payment_id}/proof")
+def upload_payment_proof(
+    payment_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Accountant"]))
+):
+    from app.services.storage_service import upload_bytes_to_supabase
+    payment = db.query(Payment).filter(Payment.id == payment_id).first()
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    raw_bytes = file.file.read()
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Empty file")
+    path = f"payment_proofs/{payment.customer_id}/{payment.payment_number}_{file.filename}"
+    stored_uri = upload_bytes_to_supabase(path, raw_bytes, file.content_type or "image/png")
+    payment.proof_url = stored_uri or path
+    db.commit()
+    return {"proof_url": path}
+
+
+@router.get("/payments/{payment_id}/proof")
+def get_payment_proof(
+    payment_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_staff_user)
+):
+    from app.services.storage_service import download_bytes_from_supabase, SUPABASE_STORAGE_BUCKET
+    payment = db.query(Payment).filter(Payment.id == payment_id).first()
+    if not payment or not payment.proof_url:
+        raise HTTPException(status_code=404, detail="Payment proof not found")
+    uri = payment.proof_url if payment.proof_url.startswith("supabase://") else f"supabase://{SUPABASE_STORAGE_BUCKET}/{payment.proof_url}"
+    raw_bytes, content_type = download_bytes_from_supabase(uri)
+    return Response(content=raw_bytes, media_type=content_type)
+
+
+@router.get("/invoices/{invoice_id}/utr-proof")
+def get_invoice_utr_proof(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_staff_user)
+):
+    from app.services.storage_service import download_bytes_from_supabase, SUPABASE_STORAGE_BUCKET
+    inv = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not inv or not inv.utr_proof_url:
+        raise HTTPException(status_code=404, detail="UTR proof not found")
+    uri = inv.utr_proof_url if inv.utr_proof_url.startswith("supabase://") else f"supabase://{SUPABASE_STORAGE_BUCKET}/{inv.utr_proof_url}"
+    raw_bytes, content_type = download_bytes_from_supabase(uri)
+    return Response(content=raw_bytes, media_type=content_type)
+
+
+@router.post("/invoices/{invoice_id}/reject-utr")
+def reject_invoice_utr(
+    invoice_id: int,
+    payload: Optional[dict] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Accountant"]))
+):
+    inv = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    reason = ((payload or {}).get("reason") or "UTR/screenshot could not be verified.").strip()
+    inv.status = "UTR Rejected"
+    inv.updated_at = datetime.utcnow()
+
+    client_user = db.query(User).filter(User.customer_id == inv.customer_id, User.is_active == True).first()
+    if client_user:
+        db.add(Notification(
+            user_id=client_user.id,
+            title=f"UTR Rejected: {inv.invoice_number}",
+            message=f"Your UTR submission for {inv.invoice_number} was rejected: {reason}. Please resubmit.",
+            type="Finance",
+            link_url="/invoices"
+        ))
+    if inv.customer and inv.customer.email:
+        send_event_email(
+            db=db,
+            event_type="utr_rejected",
+            recipient_email=inv.customer.email,
+            subject=f"UTR Payment Rejected: {inv.invoice_number}",
+            headline="UTR Submission Rejected — Please Resubmit",
+            body_html=(
+                f"<p>Hello {inv.customer.contact_person},</p>"
+                f"<p>Your UTR payment submission for Invoice <strong>{inv.invoice_number}</strong> "
+                f"could not be verified.</p>"
+                f"<p><strong>Reason:</strong> {reason}</p>"
+                f"<p>Please log in to the Client Portal and resubmit your UTR & payment screenshot.</p>"
+            ),
+            cta_text="Resubmit in Client Portal",
+            cta_url=f"{APP_BASE_URL}/",
+        )
+    db.commit()
+    return {"id": inv.id, "status": inv.status}
 
 # ----------------- EXPENSES -----------------
 @router.get("/expenses")

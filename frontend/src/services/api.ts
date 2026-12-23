@@ -205,6 +205,17 @@ export const financeApi = {
   // Payments
   getPayments: (params?: any) => cachedGet('/api/finance/payments', { params }),
   recordPayment: (data: any) => api.post('/api/finance/payments', data),
+  uploadPaymentProof: (paymentId: number, file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return api.post(`/api/finance/payments/${paymentId}/proof`, fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  getPaymentProof: (paymentId: number) => api.get(`/api/finance/payments/${paymentId}/proof`),
+  getInvoiceUtrProof: (invoiceId: number) => api.get(`/api/finance/invoices/${invoiceId}/utr-proof`),
+  rejectInvoiceUtr: (invoiceId: number, reason?: string) =>
+    api.post(`/api/finance/invoices/${invoiceId}/reject-utr`, { reason }),
 
   // Expenses
   getExpenses: (params?: any) => cachedGet('/api/finance/expenses', { params }),
@@ -274,6 +285,11 @@ export const portalApi = {
   },
   getInvoices: () => cachedGet('/api/portal/invoices'),
   getQuotations: () => cachedGet('/api/portal/quotations'),
+  respondToQuotation: (id: number, action: 'accept' | 'reject') => {
+    clearApiCache('/api/portal/quotations');
+    clearApiCache('/api/finance/quotations');
+    return api.post(`/api/portal/quotations/${id}/respond`, { action });
+  },
   getPayments: () => cachedGet('/api/portal/payments'),
   submitPaymentUtr: (formData: FormData) => {
     clearApiCache('/api/portal');
