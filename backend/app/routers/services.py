@@ -244,13 +244,17 @@ def create_application(app_in: ServiceApplicationCreate, db: Session = Depends(g
         next_num += 1
         app_number = f"APP-{year}-{next_num:04d}"
 
+    assigned_to_id = app_in.assigned_to_id
+    if current_user.role and current_user.role.name == "Consultant":
+        assigned_to_id = current_user.employee.id if current_user.employee else None
+
     app_obj = ServiceApplication(
         application_number=app_number,
         customer_id=app_in.customer_id,
         service_category_id=app_in.service_category_id,
         service_name=app_in.service_name,
         description=app_in.description,
-        assigned_to_id=app_in.assigned_to_id,
+        assigned_to_id=assigned_to_id,
         submission_date=app_in.submission_date or date.today(),
         expected_completion_date=app_in.expected_completion_date,
         priority=app_in.priority,

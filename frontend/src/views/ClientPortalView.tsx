@@ -13,6 +13,8 @@ import {
   ShieldCheck,
   Calendar,
   LogOut,
+  Eye,
+  EyeOff,
   Receipt,
   DollarSign,
   Phone,
@@ -54,6 +56,7 @@ export const ClientPortalView: React.FC = () => {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordSuccess, setPasswordSuccess] = useState(false);
   const [passwordSubmitting, setPasswordSubmitting] = useState(false);
+  const [showPwdFields, setShowPwdFields] = useState({ current: false, next: false, confirm: false });
 
   // Forms
   const [serviceForm, setServiceForm] = useState({
@@ -1221,33 +1224,63 @@ export const ClientPortalView: React.FC = () => {
                 )}
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Current Password</label>
-                  <input
-                    type="password"
-                    required
-                    value={passwordForm.current_password}
-                    onChange={(e) => setPasswordForm({ ...passwordForm, current_password: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showPwdFields.current ? 'text' : 'password'}
+                      required
+                      value={passwordForm.current_password}
+                      onChange={(e) => setPasswordForm({ ...passwordForm, current_password: e.target.value })}
+                      className="w-full px-3 pr-9 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwdFields((p) => ({ ...p, current: !p.current }))}
+                      className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                      aria-label={showPwdFields.current ? 'Hide password' : 'Show password'}
+                    >
+                      {showPwdFields.current ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">New Password</label>
-                  <input
-                    type="password"
-                    required
-                    value={passwordForm.new_password}
-                    onChange={(e) => setPasswordForm({ ...passwordForm, new_password: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showPwdFields.next ? 'text' : 'password'}
+                      required
+                      value={passwordForm.new_password}
+                      onChange={(e) => setPasswordForm({ ...passwordForm, new_password: e.target.value })}
+                      className="w-full px-3 pr-9 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwdFields((p) => ({ ...p, next: !p.next }))}
+                      className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                      aria-label={showPwdFields.next ? 'Hide password' : 'Show password'}
+                    >
+                      {showPwdFields.next ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Confirm New Password</label>
-                  <input
-                    type="password"
-                    required
-                    value={passwordForm.confirm_password}
-                    onChange={(e) => setPasswordForm({ ...passwordForm, confirm_password: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showPwdFields.confirm ? 'text' : 'password'}
+                      required
+                      value={passwordForm.confirm_password}
+                      onChange={(e) => setPasswordForm({ ...passwordForm, confirm_password: e.target.value })}
+                      className="w-full px-3 pr-9 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwdFields((p) => ({ ...p, confirm: !p.confirm }))}
+                      className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                      aria-label={showPwdFields.confirm ? 'Hide password' : 'Show password'}
+                    >
+                      {showPwdFields.confirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
                 <div className="flex justify-end gap-2 pt-2">
                   <button

@@ -13,6 +13,7 @@ export const LoginView: React.FC = () => {
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotCode, setForgotCode] = useState('');
   const [forgotNewPwd, setForgotNewPwd] = useState('');
+  const [showForgotNewPwd, setShowForgotNewPwd] = useState(false);
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotMsg, setForgotMsg] = useState<string | null>(null);
   const [forgotErr, setForgotErr] = useState<string | null>(null);
@@ -319,14 +320,24 @@ export const LoginView: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-slate-300 mb-1">New Password (min 6 chars)</label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={forgotNewPwd}
-                    onChange={(e) => setForgotNewPwd(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white outline-none focus:border-blue-500"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showForgotNewPwd ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      value={forgotNewPwd}
+                      onChange={(e) => setForgotNewPwd(e.target.value)}
+                      className="w-full px-3 pr-9 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white outline-none focus:border-blue-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowForgotNewPwd((prev) => !prev)}
+                      className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-200 transition-colors"
+                      aria-label={showForgotNewPwd ? 'Hide password' : 'Show password'}
+                    >
+                      {showForgotNewPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
                 <button
                   type="submit"

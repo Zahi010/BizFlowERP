@@ -558,27 +558,29 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
             </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">Assigned Consultant</label>
-              <select
-                value={form.assigned_to_id || ''}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    assigned_to_id: e.target.value ? parseInt(e.target.value) : undefined,
-                  })
-                }
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-hidden focus:border-blue-500 bg-white"
-              >
-                <option value="">-- Unassigned --</option>
-                {employees.filter((emp) => emp.role === 'Consultant').map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.full_name} ({emp.department})
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className={`grid ${user?.role?.name === 'Consultant' ? 'grid-cols-2' : 'grid-cols-3'} gap-3`}>
+            {user?.role?.name !== 'Consultant' && (
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Assigned Consultant</label>
+                <select
+                  value={form.assigned_to_id || ''}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      assigned_to_id: e.target.value ? parseInt(e.target.value) : undefined,
+                    })
+                  }
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-hidden focus:border-blue-500 bg-white"
+                >
+                  <option value="">-- Unassigned --</option>
+                  {employees.filter((emp) => emp.role === 'Consultant').map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.full_name} ({emp.department})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Priority</label>
               <select
