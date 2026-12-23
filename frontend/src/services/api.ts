@@ -214,6 +214,7 @@ export const financeApi = {
   },
   getPaymentProof: (paymentId: number) => api.get(`/api/finance/payments/${paymentId}/proof`),
   getInvoiceUtrProof: (invoiceId: number) => api.get(`/api/finance/invoices/${invoiceId}/utr-proof`),
+  acceptInvoiceUtr: (invoiceId: number) => api.post(`/api/finance/invoices/${invoiceId}/accept-utr`),
   rejectInvoiceUtr: (invoiceId: number, reason?: string) =>
     api.post(`/api/finance/invoices/${invoiceId}/reject-utr`, { reason }),
 

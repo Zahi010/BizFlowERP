@@ -626,10 +626,9 @@ def download_invoice_pdf(
             )
 
     PDFS_DIR.mkdir(parents=True, exist_ok=True)
-    if not inv.pdf_path or not os.path.exists(inv.pdf_path):
-        company_setting = db.query(CompanySetting).first()
-        inv.pdf_path = generate_invoice_pdf(inv, company_setting)
-        db.commit()
+    company_setting = db.query(CompanySetting).first()
+    inv.pdf_path = generate_invoice_pdf(inv, company_setting)
+    db.commit()
 
     safe_num = inv.invoice_number.replace('/', '_')
     return FileResponse(
@@ -831,6 +830,80 @@ def get_invoice_utr_proof(
     uri = inv.utr_proof_url if inv.utr_proof_url.startswith("supabase://") else f"supabase://{SUPABASE_STORAGE_BUCKET}/{inv.utr_proof_url}"
     raw_bytes, content_type = download_bytes_from_supabase(uri)
     return Response(content=raw_bytes, media_type=content_type)
+
+
+@router.post("/invoices/{invoice_id}/accept-utr")
+def accept_invoice_utr(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Accountant"]))
+):
+    inv = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if inv.balance_due <= 0:
+        raise HTTPException(status_code=400, detail="Invoice is already paid")
+
+    seq = (db.query(func.max(Payment.id)).scalar() or 0) + 1
+    while db.query(Payment.id).filter(Payment.payment_number == f"PAY-{date.today().year}-{seq:04d}").first() is not None:
+        seq += 1
+    pay_number = f"PAY-{date.today().year}-{seq:04d}"
+
+    amount = round(inv.balance_due, 2)
+    payment = Payment(
+        payment_number=pay_number,
+        invoice_id=inv.id,
+        customer_id=inv.customer_id,
+        amount=amount,
+        payment_date=date.today(),
+        payment_method="Bank Transfer / UTR",
+        transaction_reference="Client UTR Accepted",
+        notes=f"UTR accepted for {inv.invoice_number}",
+        proof_url=inv.utr_proof_url,
+    )
+    db.add(payment)
+    inv.paid_amount = round(inv.paid_amount + amount, 2)
+    inv.balance_due = 0.0
+    inv.status = "Paid"
+    inv.updated_at = datetime.utcnow()
+
+    client_user = db.query(User).filter(User.customer_id == inv.customer_id, User.is_active == True).first()
+    if client_user:
+        db.add(Notification(
+            user_id=client_user.id,
+            title=f"Payment Confirmed: {inv.invoice_number}",
+            message=f"Your UTR payment of ₹{amount:,.2f} for {inv.invoice_number} has been accepted.",
+            type="Finance",
+            link_url="/invoices"
+        ))
+
+    db.commit()
+    db.refresh(payment)
+
+    try:
+        company_setting = db.query(CompanySetting).first()
+        inv.pdf_path = generate_invoice_pdf(inv, company_setting)
+        db.commit()
+    except Exception:
+        pass
+
+    if inv.customer and inv.customer.email:
+        send_event_email(
+            db=db,
+            event_type="payment_confirmed",
+            recipient_email=inv.customer.email,
+            subject=f"Payment Confirmed: {payment.payment_number}",
+            headline="Payment Confirmation Receipt",
+            body_html=(
+                f"<p>Hello {inv.customer.contact_person},</p>"
+                f"<p>Your UTR payment of <strong>₹{amount:,.2f}</strong> for Invoice "
+                f"<strong>{inv.invoice_number}</strong> has been verified and accepted.</p>"
+            ),
+            cta_text="View Payment in Portal",
+            cta_url=f"{APP_BASE_URL}/",
+            idempotency_key=f"payment_confirmed:{payment.id}",
+        )
+    return {"id": inv.id, "status": inv.status, "payment_number": payment.payment_number}
 
 
 @router.post("/invoices/{invoice_id}/reject-utr")

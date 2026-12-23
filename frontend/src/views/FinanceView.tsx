@@ -633,23 +633,39 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                             </button>
                           )}
                           {canMutateFinance && inv.status === 'Processing' && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const reason = prompt('Reason for rejecting UTR (optional):') || undefined;
-                                try {
-                                  await financeApi.rejectInvoiceUtr(inv.id, reason);
-                                  loadData();
-                                } catch {
-                                  alert('Failed to reject UTR');
-                                }
-                              }}
-                              className="px-2.5 py-1 bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-600 hover:text-white rounded text-[11px] font-semibold transition-colors inline-flex items-center gap-1"
-                            >
-                              Reject UTR
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await financeApi.acceptInvoiceUtr(inv.id);
+                                    loadData();
+                                  } catch (err: any) {
+                                    alert(err.response?.data?.detail || 'Failed to accept UTR');
+                                  }
+                                }}
+                                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-semibold transition-colors inline-flex items-center gap-1"
+                              >
+                                Accept UTR
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const reason = prompt('Reason for rejecting UTR (optional):') || undefined;
+                                  try {
+                                    await financeApi.rejectInvoiceUtr(inv.id, reason);
+                                    loadData();
+                                  } catch {
+                                    alert('Failed to reject UTR');
+                                  }
+                                }}
+                                className="px-2.5 py-1 bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-600 hover:text-white rounded text-[11px] font-semibold transition-colors inline-flex items-center gap-1"
+                              >
+                                Reject UTR
+                              </button>
+                            </>
                           )}
-                          {canMutateFinance && inv.balance_due > 0 && (
+                          {canMutateFinance && inv.status !== 'Processing' && inv.balance_due > 0 && (
                             <button
                               onClick={() => {
                                 setPaymentForm({
