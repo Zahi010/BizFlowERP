@@ -1,11 +1,21 @@
 import React, { useState } from 'react';
-import { Shield, Lock, Mail, ArrowRight, UserCheck, AlertCircle } from 'lucide-react';
+import { Shield, Lock, Mail, ArrowRight, UserCheck, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { authApi } from '../services/api';
 
 export const LoginView: React.FC = () => {
   const { login, switchUser, demoUsers } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [isForgotOpen, setIsForgotOpen] = useState(false);
+  const [forgotStep, setForgotStep] = useState<'email' | 'code' | 'done'>('email');
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotCode, setForgotCode] = useState('');
+  const [forgotNewPwd, setForgotNewPwd] = useState('');
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotMsg, setForgotMsg] = useState<string | null>(null);
+  const [forgotErr, setForgotErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -16,11 +26,7 @@ export const LoginView: React.FC = () => {
     try {
       await login(email, password);
     } catch (err: any) {
-      setError(
-        err.response?.status === 401
-          ? 'Incorrect credentials. Please try again.'
-          : err.response?.data?.detail || 'Incorrect credentials. Please try again.'
-      );
+      setError(err.response?.data?.detail || 'Incorrect credentials. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -76,12 +82,37 @@ export const LoginView: React.FC = () => {
               <div className="relative">
                 <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                 <input
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white text-xs focus:outline-hidden focus:border-blue-500"
+                  className="w-full pl-9 pr-9 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white text-xs focus:outline-hidden focus:border-blue-500"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-200 transition-colors"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <div className="flex justify-end mt-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotEmail(email);
+                    setForgotCode('');
+                    setForgotNewPwd('');
+                    setForgotMsg(null);
+                    setForgotErr(null);
+                    setForgotStep('email');
+                    setIsForgotOpen(true);
+                  }}
+                  className="text-[11px] font-medium text-blue-400 hover:text-blue-300 transition-colors"
+                >
+                  Forgot Password?
+                </button>
               </div>
             </div>
 
@@ -187,6 +218,138 @@ export const LoginView: React.FC = () => {
           BizFlow Enterprise System
         </div>
       </div>
+
+      {isForgotOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl bg-slate-800 border border-slate-700 p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white">Reset Password</h3>
+              <button
+                type="button"
+                onClick={() => setIsForgotOpen(false)}
+                className="text-xs text-slate-400 hover:text-white"
+              >
+                Close
+              </button>
+            </div>
+
+            {forgotErr && (
+              <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">
+                {forgotErr}
+              </div>
+            )}
+            {forgotMsg && (
+              <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs">
+                {forgotMsg}
+              </div>
+            )}
+
+            {forgotStep === 'email' && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setForgotLoading(true);
+                  setForgotErr(null);
+                  try {
+                    const res = await authApi.forgotPassword(forgotEmail);
+                    setForgotMsg(res.data.message);
+                    setForgotStep('code');
+                  } catch (err: any) {
+                    setForgotErr(err.response?.data?.detail || 'Failed to send reset code');
+                  } finally {
+                    setForgotLoading(false);
+                  }
+                }}
+                className="space-y-3 text-xs"
+              >
+                <p className="text-slate-300">
+                  Enter your account email. We will send a 6-digit code valid for 5 minutes.
+                </p>
+                <input
+                  type="email"
+                  required
+                  value={forgotEmail}
+                  onChange={(e) => setForgotEmail(e.target.value)}
+                  placeholder="you@company.com"
+                  className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white outline-none focus:border-blue-500"
+                />
+                <button
+                  type="submit"
+                  disabled={forgotLoading}
+                  className="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-semibold"
+                >
+                  {forgotLoading ? 'Sending...' : 'Send 6-Digit Code'}
+                </button>
+              </form>
+            )}
+
+            {forgotStep === 'code' && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setForgotLoading(true);
+                  setForgotErr(null);
+                  try {
+                    const res = await authApi.resetPassword({
+                      email: forgotEmail,
+                      code: forgotCode,
+                      new_password: forgotNewPwd,
+                    });
+                    setForgotMsg(res.data.message);
+                    setForgotStep('done');
+                  } catch (err: any) {
+                    setForgotErr(err.response?.data?.detail || 'Invalid or expired code');
+                  } finally {
+                    setForgotLoading(false);
+                  }
+                }}
+                className="space-y-3 text-xs"
+              >
+                <div>
+                  <label className="block text-slate-300 mb-1">6-Digit Code</label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={6}
+                    value={forgotCode}
+                    onChange={(e) => setForgotCode(e.target.value)}
+                    placeholder="123456"
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white tracking-widest outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1">New Password (min 6 chars)</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={forgotNewPwd}
+                    onChange={(e) => setForgotNewPwd(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white outline-none focus:border-blue-500"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={forgotLoading}
+                  className="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-semibold"
+                >
+                  {forgotLoading ? 'Resetting...' : 'Reset Password'}
+                </button>
+              </form>
+            )}
+
+            {forgotStep === 'done' && (
+              <button
+                type="button"
+                onClick={() => setIsForgotOpen(false)}
+                className="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+              >
+                Back to Login
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

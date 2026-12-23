@@ -340,9 +340,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
       await financeApi.recordPayment(paymentForm);
       setIsPaymentModalOpen(false);
       loadData();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      alert('Error recording payment');
+      alert(err.response?.data?.detail || 'Error recording payment');
     }
   };
 
@@ -698,7 +698,38 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
                         ₹{quot.grand_total.toLocaleString('en-IN')}
                       </td>
                       <td className="py-3 px-4">
-                        <Badge status={quot.status} size="sm" />
+                        {canMutateFinance ? (
+                          <select
+                            value={quot.status}
+                            onChange={async (e) => {
+                              try {
+                                await financeApi.updateQuotationStatus(quot.id, e.target.value);
+                                loadData();
+                              } catch (err: any) {
+                                alert(err.response?.data?.detail || 'Failed to update quotation status');
+                              }
+                            }}
+                            className={`px-2.5 py-1 rounded-full border text-[11px] font-semibold outline-none cursor-pointer ${
+                              quot.status === 'Accepted'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : quot.status === 'Rejected'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : quot.status === 'Converted'
+                                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                : quot.status === 'Sent'
+                                ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                : 'bg-slate-100 text-slate-700 border-slate-200'
+                            }`}
+                          >
+                            {['Draft', 'Sent', 'Accepted', 'Rejected', 'Converted'].map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <Badge status={quot.status} size="sm" />
+                        )}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
                         <a

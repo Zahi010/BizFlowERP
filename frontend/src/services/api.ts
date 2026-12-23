@@ -109,6 +109,9 @@ export const authApi = {
   getMe: () => api.get('/api/auth/me'),
   getDemoUsers: () => api.get('/api/auth/demo-users'),
   switchDemoUser: (userId: number) => api.post(`/api/auth/switch-demo/${userId}`),
+  forgotPassword: (email: string) => api.post('/api/auth/forgot-password', { email }),
+  resetPassword: (data: { email: string; code: string; new_password: string }) =>
+    api.post('/api/auth/reset-password', data),
 };
 
 // Dashboard
@@ -182,6 +185,7 @@ export const financeApi = {
   getQuotationDetail: (id: number) => cachedGet(`/api/finance/quotations/${id}`),
   createQuotation: (data: any) => api.post('/api/finance/quotations', data),
   convertQuotationToInvoice: (id: number) => api.post(`/api/finance/quotations/${id}/convert-to-invoice`),
+  updateQuotationStatus: (id: number, status: string) => api.patch(`/api/finance/quotations/${id}/status`, { status }),
   deleteQuotation: (id: number) => api.delete(`/api/finance/quotations/${id}`),
   getQuotationPdfUrl: (id: number) => {
     const token = localStorage.getItem('bizflow_token');

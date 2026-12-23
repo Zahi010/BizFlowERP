@@ -242,6 +242,26 @@ def download_quotation_pdf(
         media_type="application/pdf"
     )
 
+@router.patch("/quotations/{quotation_id}/status")
+def update_quotation_status(
+    quotation_id: int,
+    payload: dict,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["Super Admin", "Administrator", "Accountant"]))
+):
+    quot = db.query(Quotation).filter(Quotation.id == quotation_id).first()
+    if not quot:
+        raise HTTPException(status_code=404, detail="Quotation not found")
+    new_status = (payload.get("status") or "").strip()
+    allowed = {"Draft", "Sent", "Accepted", "Rejected", "Converted"}
+    if new_status not in allowed:
+        raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {', '.join(sorted(allowed))}")
+    quot.status = new_status
+    quot.updated_at = datetime.utcnow()
+    db.commit()
+    return {"id": quot.id, "status": quot.status}
+
+
 @router.post("/quotations/{quotation_id}/convert-to-invoice")
 def convert_quotation_to_invoice(
     quotation_id: int,
@@ -666,9 +686,18 @@ def record_payment(
     invoice = db.query(Invoice).filter(Invoice.id == pay_in.invoice_id).first()
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
+    if pay_in.amount <= 0:
+        raise HTTPException(status_code=400, detail="Payment amount must be greater than zero.")
+    if pay_in.amount > round(invoice.balance_due + 0.01, 2):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Payment amount (₹{pay_in.amount:,.2f}) cannot exceed remaining balance due (₹{invoice.balance_due:,.2f}).",
+        )
 
-    count = db.query(Payment).count() + 1
-    pay_number = f"PAY-{date.today().year}-{count:04d}"
+    seq = (db.query(func.max(Payment.id)).scalar() or 0) + 1
+    while db.query(Payment.id).filter(Payment.payment_number == f"PAY-{date.today().year}-{seq:04d}").first() is not None:
+        seq += 1
+    pay_number = f"PAY-{date.today().year}-{seq:04d}"
 
     payment = Payment(
         payment_number=pay_number,
